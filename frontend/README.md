@@ -1,4 +1,4 @@
-# News Bias and Framing Analysis System - Frontend
+# Parallax — News Bias and Framing Analysis System (Frontend)
 
 The frontend for the **News Bias and Framing Analysis System** is built using **React** and **Vite**. It provides a modern, responsive interface for journalists, analysts, and researchers to explore media framing patterns, ideological slants, and cross-source coverage divergence.
 
@@ -163,7 +163,7 @@ npm run test:watch
 ```
 
 The test suite verifies:
-1. Application header and project title rendering (**News Bias and Framing Analysis System**).
+1. Application header and site name rendering (**Parallax**).
 2. All 5 primary navigation links (**Dashboard**, **Articles**, **Sources**, **Comparisons**, **Reports**).
 3. The 4 metric KPI cards (**Total articles**, **News sources**, **Stories and events**, **Comparisons completed**).
 4. Dashboard: recent articles and sources from the API, loading, empty and error states, the news collection button (disabled, running, result, failure) and reloading articles after a run.

@@ -123,8 +123,8 @@ export function Sidebar({ activeTab, onSelectTab, isMobileOpen = false, onCloseM
             </svg>
           </div>
           <div className="brand-text">
-            <span className="brand-name">News Bias System</span>
-            <span className="brand-sub">Framing & Sentiment</span>
+            <span className="brand-name">Parallax</span>
+            <span className="brand-sub">News Bias & Framing</span>
           </div>
 
           {/* Close button inside mobile drawer */}

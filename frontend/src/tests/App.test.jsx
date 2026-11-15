@@ -4,11 +4,14 @@ import React from 'react'
 import App from '../App'
 import { API_BASE_URL, getApiEndpoint } from '../api/config'
 
-describe('News Bias and Framing Analysis System - Dashboard & Navigation Tests', () => {
-  it('renders the application layout and project title in header', () => {
+describe('Parallax - Dashboard & Navigation Tests', () => {
+  it('renders the application layout and the site name in header', () => {
     render(<App />)
-    const titleElements = screen.getAllByText(/News Bias and Framing Analysis System/i)
-    expect(titleElements.length).toBeGreaterThan(0)
+    // The name is in the header, the sidebar and the nameplate
+    expect(screen.getByRole('heading', { level: 2, name: 'Parallax' })).toBeDefined()
+    expect(screen.getAllByText('Parallax').length).toBeGreaterThanOrEqual(3)
+    // The footer still says what the project is
+    expect(screen.getByText('News Bias and Framing Analysis System')).toBeDefined()
   })
 
   it('renders all 5 primary navigation items in sidebar', () => {

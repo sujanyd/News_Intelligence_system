@@ -8,6 +8,8 @@ export function Footer() {
     <footer className="app-footer">
       <div className="footer-inner">
         <div className="footer-left">
+          <span>Parallax</span>
+          <span>•</span>
           <span>News Bias and Framing Analysis System</span>
           <span>•</span>
           <span>College Capstone Project</span>

@@ -6,7 +6,7 @@ import ThemeToggle from './ThemeToggle'
 /**
  * Top Application Header Component
  * 
- * Displays the project title: "News Bias and Framing Analysis System",
+ * Displays the site name: "Parallax",
  * active page breadcrumb, light/dark theme button, API status pill, and
  * mobile drawer toggle button.
  * 
@@ -52,7 +52,7 @@ export function Header({ activeTab, onToggleMobileMenu, onOpenPalette }) {
 
         {/* Project Brand & Breadcrumb */}
         <div className="header-title-section">
-          <h2 className="header-project-title">News Bias and Framing Analysis System</h2>
+          <h2 className="header-project-title">Parallax</h2>
           <div className="header-breadcrumb">
             <span className="crumb-root">Platform</span>
             <span className="crumb-separator">/</span>

@@ -356,7 +356,7 @@ export function Dashboard({ onNavigate }) {
             <span>{TODAY_LABEL}</span>
           </p>
           <p className="nameplate-title" aria-hidden="true">
-            News <span className="nameplate-amp">&amp;</span> Framing
+            Parallax
           </p>
           <p className="ear ear-right">
             <span className="ear-label">In this edition</span>

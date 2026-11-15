@@ -45,7 +45,7 @@ export function Navbar({ activeTab, onSelectTab }) {
             </svg>
           </div>
           <div className="brand-title-wrap">
-            <span className="brand-title">News Bias and Framing Analysis System</span>
+            <span className="brand-title">Parallax</span>
             <span className="brand-subtitle">AI Intelligence & Perspective Platform</span>
           </div>
         </div>
