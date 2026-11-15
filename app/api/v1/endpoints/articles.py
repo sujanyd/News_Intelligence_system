@@ -137,6 +137,12 @@ def create_article(
     if article_in.content:
         content_hash = hashlib.sha256(article_in.content.encode("utf-8")).hexdigest()
 
+    # 4b. Without any text only the headline is available, whatever was sent
+    #     (content_availability defaults to "full_text", which used to be stored
+    #     for articles that had no text at all)
+    has_text = bool(article_in.content and article_in.content.strip())
+    content_availability = article_in.content_availability if has_text else "headline_only"
+
     # 5. Create Article instance
     new_article = Article(
         source_id=article_in.source_id,
@@ -144,7 +150,7 @@ def create_article(
         title=article_in.title,
         content=article_in.content,
         url=article_in.url,
-        content_availability=article_in.content_availability,
+        content_availability=content_availability,
         canonical_url=article_in.canonical_url,
         content_hash=content_hash,
         published_at=article_in.published_at,

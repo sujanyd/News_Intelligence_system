@@ -184,6 +184,17 @@ export function IngestionPanel({ isAvailable, unavailableReason, onRun, onSucces
         </p>
       )}
 
+      {/* Without this, a failed status stays failed until the page is reloaded */}
+      {(latest === 'failed' || scheduler === 'failed') && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => setLatestReloadCount((count) => count + 1)}
+        >
+          Reload collection status
+        </button>
+      )}
+
       {isRunning && (
         <p className="ingestion-note" role="status">
           Reading every RSS feed. This can take up to a minute.

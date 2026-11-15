@@ -42,7 +42,7 @@ from app.models.analysis_quote import AnalysisQuote
 from app.models.analysis_topic import AnalysisTopic
 from app.models.article import Article
 from app.models.article_analysis import ArticleAnalysis
-from app.models.entity import Entity
+from app.services.entities import get_or_create_entity
 from app.services.matching import COMMON_STOPWORDS
 
 logger = logging.getLogger(__name__)
@@ -521,17 +521,14 @@ class ContentExtractionService:
         # 3. Store Entity & AnalysisEntity records (reusing existing entities by name)
         for ent_data in extracted_entities:
             ent_name = ent_data["name"].strip()
-            # Reuse canonical entity if already present in database
-            canonical_entity = db.query(Entity).filter(Entity.name == ent_name).first()
-            if not canonical_entity:
-                canonical_entity = Entity(
-                    name=ent_name,
-                    entity_type=ent_data["entity_type"],
-                    description=f"Auto-extracted entity ({ent_data['entity_type']})",
-                    created_at=datetime.now(timezone.utc),
-                )
-                db.add(canonical_entity)
-                db.flush()
+            # Reuse canonical entity if already present in database (also safe when
+            # another article with the same new name is analysed at the same moment)
+            canonical_entity = get_or_create_entity(
+                db,
+                name=ent_name,
+                entity_type=ent_data["entity_type"],
+                description=f"Auto-extracted entity ({ent_data['entity_type']})",
+            )
 
             # Create AnalysisEntity association
             analysis_entity = AnalysisEntity(

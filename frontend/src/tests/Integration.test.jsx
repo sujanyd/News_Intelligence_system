@@ -258,6 +258,33 @@ describe('screens in live mode', () => {
     expect(screen.getByRole('button', { name: 'Run News Collection' }).disabled).toBe(false)
   })
 
+  it('recovers the collection notes with "Reload collection status" after the backend comes back', async () => {
+    await goLive()
+    // The backend is down for the first requests, then answers again
+    let isBackendUp = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (!isBackendUp) throw new TypeError('Failed to fetch')
+        const body = String(url).includes('/ingestion/scheduler/status') ? SCHEDULER_ON : []
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) }
+      })
+    )
+    const { IngestionPanel } = await import('../components/IngestionPanel')
+    render(<IngestionPanel isAvailable onRun={vi.fn()} />)
+
+    const line = await screen.findByTestId('scheduler-status')
+    await waitFor(() => expect(line.textContent).toContain('Status could not be loaded'))
+    expect(screen.getByTestId('latest-collection').textContent).toContain('Could not be loaded')
+
+    isBackendUp = true
+    fireEvent.click(screen.getByRole('button', { name: 'Reload collection status' }))
+    await waitFor(() => expect(line.textContent).toContain('On, every 60 minutes'))
+    expect(screen.getByTestId('latest-collection').textContent).toContain('No articles collected yet')
+    // Nothing failed any more, so the button goes away
+    expect(screen.queryByRole('button', { name: 'Reload collection status' })).toBeNull()
+  })
+
   it('shows the dashboard summary totals and the semantic engine', async () => {
     await goLive()
     const fakeFetch = stubBackend([

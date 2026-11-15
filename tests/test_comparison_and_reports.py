@@ -176,6 +176,57 @@ class TestDuplicateDetection:
         assert res["canonical_article_id"] == primary.id
         assert res["similarity_score"] >= 0.60
 
+    def test_near_duplicate_of_a_newer_article_is_found_among_many(
+        self, db_session: Session, news_sources: Tuple[NewsSource, NewsSource, NewsSource]
+    ):
+        """
+        Regression: candidates used to be the 50 OLDEST articles, so with more
+        than 50 articles a copy of a newer article was never compared.
+        """
+        source_a, source_b, _ = news_sources
+        published = datetime(2026, 11, 14, 8, 0, tzinfo=timezone.utc)
+
+        # 60 older, unrelated articles first
+        for number in range(60):
+            db_session.add(
+                Article(
+                    source_id=source_a.id,
+                    title=f"Unrelated local report number {number}",
+                    content=f"Council notes for district {number}: bins, parking and library hours.",
+                    url=f"https://filler.example.com/{number}",
+                    published_at=published,
+                )
+            )
+        original_text = (
+            "Measles is no longer eliminated in the country, according to researchers with direct "
+            "knowledge of the deliberations at the regional health organization on Friday."
+        )
+        original = Article(
+            source_id=source_a.id,
+            title="Country loses measles elimination status, health authorities say",
+            content=original_text,
+            url="https://original.example.com/measles",
+            published_at=published,
+        )
+        db_session.add(original)
+        db_session.commit()
+
+        copy = Article(
+            source_id=source_b.id,
+            title="Country loses measles elimination status, health authorities say (update)",
+            content=original_text.replace("researchers", "scientists").replace("according to", "says"),
+            url="https://copy.example.com/measles",
+            published_at=published,
+        )
+        db_session.add(copy)
+        db_session.commit()
+
+        res = get_duplicate_detection_service().detect_and_link_duplicates_for_article(
+            db=db_session, article_id=copy.id
+        )
+        assert res["duplicate_type"] == "near_duplicate"
+        assert res["canonical_article_id"] == original.id
+
 
 # ===========================================================================
 # 2. News Comparison Service Tests

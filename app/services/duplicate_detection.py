@@ -12,12 +12,13 @@ Responsible for:
      pointing to the canonical original article.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.article import Article
@@ -25,6 +26,10 @@ from app.services.matching import cosine_similarity, extract_salient_entities
 from app.services.text_preprocessing import preprocess_article
 
 logger = logging.getLogger(__name__)
+
+# How far apart (published or collected) two articles can be and still be
+# compared as possible near-duplicates when they are not in the same event
+NEAR_DUPLICATE_WINDOW = timedelta(days=3)
 
 
 def compute_shingle_set(text: str, k: int = 3) -> Set[str]:
@@ -202,10 +207,23 @@ class DuplicateDetectionService:
             }
 
         # 2. Check candidate articles from same timeframe or same event
+        #    Without an event, compare with the articles published around the same
+        #    time (republished copies appear within days), newest first. An article
+        #    without a publication time is compared with the newest articles.
+        #    Before, this took the 50 OLDEST articles, so with more than 50 articles
+        #    a copy of any newer article was never compared.
         query = db.query(Article).filter(Article.id != target.id)
         if target.event_id is not None:
             query = query.filter(Article.event_id == target.event_id)
-        candidates = query.order_by(Article.id.asc()).limit(candidates_limit).all()
+        elif target.published_at is not None:
+            article_time = func.coalesce(Article.published_at, Article.retrieved_at)
+            query = query.filter(
+                article_time.between(
+                    target.published_at - NEAR_DUPLICATE_WINDOW,
+                    target.published_at + NEAR_DUPLICATE_WINDOW,
+                )
+            )
+        candidates = query.order_by(Article.id.desc()).limit(candidates_limit).all()
 
         for cand in candidates:
             is_dup, sim, reason = self.evaluate_near_duplicate(target, cand)

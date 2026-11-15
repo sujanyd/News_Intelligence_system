@@ -40,6 +40,7 @@ from app.services.content_extraction import (
     HONORIFICS,
     split_sentences,
 )
+from app.services.entities import get_or_create_entity
 from app.services.tone_framing import ToneAndFramingAnalyzer
 
 logger = logging.getLogger(__name__)
@@ -409,19 +410,15 @@ class PoliticalSignalService:
         description: Optional[str] = None,
     ) -> Entity:
         """
-        Reuses existing canonical ENTITY record by name or inserts a new one.
+        Reuses existing canonical ENTITY record by name or inserts a new one
+        (also safe when two requests insert the same new name at the same moment).
         """
-        entity = db.query(Entity).filter(Entity.name == name).first()
-        if not entity:
-            entity = Entity(
-                name=name,
-                entity_type=entity_type,
-                description=description or f"Canonical {entity_type.lower()} entity: {name}",
-                created_at=datetime.now(timezone.utc),
-            )
-            db.add(entity)
-            db.flush()
-        return entity
+        return get_or_create_entity(
+            db,
+            name=name,
+            entity_type=entity_type,
+            description=description or f"Canonical {entity_type.lower()} entity: {name}",
+        )
 
     def analyze_and_store_article_political_signals(
         self,

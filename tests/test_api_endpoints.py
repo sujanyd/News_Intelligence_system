@@ -145,6 +145,42 @@ class TestArticlesAPI:
         assert data["content_hash"] is not None
         assert len(data["content_hash"]) == 64  # SHA-256 hex string
 
+    def test_create_article_without_text_is_headline_only(self, client: TestClient, setup_sources):
+        """
+        Regression: an article sent without content was stored as "full_text"
+        (the default), so pages and analyses treated an empty article as complete.
+        """
+        s1, _ = setup_sources
+        no_content = client.post(
+            "/api/articles",
+            json={"source_id": s1["id"], "title": "Council meets on Tuesday", "url": "https://alpha.news/h1"},
+        )
+        blank_content = client.post(
+            "/api/articles",
+            json={
+                "source_id": s1["id"],
+                "title": "Council meets again",
+                "url": "https://alpha.news/h2",
+                "content": "   ",
+                "content_availability": "full_text",
+            },
+        )
+        with_summary = client.post(
+            "/api/articles",
+            json={
+                "source_id": s1["id"],
+                "title": "Council budget summary",
+                "url": "https://alpha.news/h3",
+                "content": "The council approved the budget.",
+                "content_availability": "summary_only",
+            },
+        )
+        assert no_content.status_code == 201
+        assert no_content.json()["content_availability"] == "headline_only"
+        assert blank_content.json()["content_availability"] == "headline_only"
+        # Articles that do have text keep the availability they were sent with
+        assert with_summary.json()["content_availability"] == "summary_only"
+
     def test_create_article_duplicate_url_conflict(self, client: TestClient, setup_sources):
         """POST /api/articles returns 409 Conflict when attempting to insert duplicate URL."""
         s1, s2 = setup_sources

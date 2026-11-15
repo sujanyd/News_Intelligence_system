@@ -104,8 +104,9 @@ export function DuplicateCheckSection({ articleId, duplicateOfArticleId = null, 
             {isChecking ? 'Checking...' : result ? 'Check again' : 'Check for duplicates'}
           </button>
           <p className="ad-section-note">
-            Compares this article with up to 50 others (the same event first). A duplicate is a
-            copy of the text, not a judgement of the article.
+            Compares this article with up to 50 others: the articles of its event, or else the
+            newest articles published within 3 days of it. A duplicate is a copy of the text, not
+            a judgement of the article.
           </p>
         </>
       )}
