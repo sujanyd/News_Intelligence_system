@@ -9,11 +9,14 @@ import Stories from './pages/Stories'
 import Comparisons from './pages/Comparisons'
 import Reports from './pages/Reports'
 import CommandPalette from './components/CommandPalette'
+import ErrorBoundary from './components/ErrorBoundary'
 import { NavigationContext } from './navigation'
 import { usePrintReveal } from './usePrintReveal'
+import { useTilt } from './useTilt'
 import { hashToPage, pageToHash } from './utils/pageUrl'
 import './styles/App.css'
 import './styles/refresh.css'
+import './styles/depth.css'
 
 /**
  * Root Application Component
@@ -54,6 +57,8 @@ export function App() {
   // Cards and sections are "printed" as they scroll into view
   const mainRef = useRef(null)
   usePrintReveal(mainRef)
+  // The stat cards lean toward the pointer
+  useTilt(mainRef)
 
   // Quick jump box (Ctrl+K / ⌘K)
   const [isPaletteOpen, setIsPaletteOpen] = useState(false)
@@ -108,7 +113,9 @@ export function App() {
           <main className="main-content" id="main-content-area" ref={mainRef}>
             {/* key: each page (and each visit) fades in on its own */}
             <div key={`${activeTab}-${page.visit}`} className="page-enter">
-              {renderActivePage()}
+              <ErrorBoundary onGoHome={() => navigate('dashboard')}>
+                {renderActivePage()}
+              </ErrorBoundary>
             </div>
           </main>
 

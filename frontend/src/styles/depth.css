@@ -1,0 +1,259 @@
+/* ==========================================================================
+   Depth: the newspaper in 3D
+   Loaded after refresh.css. Everything here is about depth: stacked paper,
+   lifting, tilting, folding and pressing.
+
+   Moves use the separate "translate" and "rotate" properties (not
+   "transform"), so they never fight with the animations in refresh.css.
+   Motion is inside "@media (hover: hover)" (no sticky hover on phones) and is
+   switched off at the bottom for people who ask for reduced motion.
+   ========================================================================== */
+
+/* The printing animation used to leave a clip around each card, which would
+   cut off every shadow below. Let it end cleanly instead. */
+.print-armed :is(.card, .fp-story, .ad-section, .rep-evidence, .cmp-block).is-printed {
+  animation-fill-mode: backwards;
+}
+
+/* ---------- Cards: a stack of sheets, not a flat box ---------- */
+.card {
+  box-shadow:
+    3px 3px 0 -1px var(--color-bg-surface),
+    3px 3px 0 0 var(--color-border),
+    6px 6px 0 -1px var(--color-bg-surface),
+    6px 6px 0 0 var(--color-border),
+    0 26px 30px -24px rgba(0, 0, 0, 0.5);
+  transition:
+    translate 240ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    rotate 240ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    box-shadow 240ms ease,
+    border-color 160ms ease;
+}
+
+@media (hover: hover) {
+  /* Picking the top sheet up: it rises, the stack under it fans out */
+  .card:hover {
+    translate: -2px -4px;
+    box-shadow:
+      5px 5px 0 -1px var(--color-bg-surface),
+      5px 5px 0 0 var(--color-border),
+      10px 10px 0 -1px var(--color-bg-surface),
+      10px 10px 0 0 var(--color-border),
+      0 40px 40px -28px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* ---------- Stat cards: tilt toward the pointer (see useTilt.js) ---------- */
+.grid-metrics {
+  perspective: 1100px;
+}
+
+.grid-metrics > .metric-card {
+  position: relative;
+  transform-style: preserve-3d;
+  /* useTilt.js sets these while the pointer is over the card */
+  rotate: var(--tilt-axis-x, 0) var(--tilt-axis-y, 1) 0 var(--tilt-angle, 0deg);
+}
+
+/* The number floats above the sheet */
+.grid-metrics > .metric-card .metric-card-body {
+  translate: 0 0 34px;
+}
+
+.grid-metrics > .metric-card .metric-card-top,
+.grid-metrics > .metric-card .metric-card-footer {
+  translate: 0 0 16px;
+}
+
+/* Light catching the paper where the pointer is */
+.grid-metrics > .metric-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at var(--glare-x, 50%) var(--glare-y, 50%),
+    rgba(255, 255, 255, 0.28),
+    transparent 55%
+  );
+  transition: opacity 240ms ease;
+}
+
+@media (hover: hover) {
+  .grid-metrics > .metric-card:hover::after {
+    opacity: 1;
+  }
+}
+
+/* ---------- Nameplate: raised metal type with an ink shadow ---------- */
+.nameplate-title {
+  text-shadow:
+    1px 1px 0 rgba(var(--accent-rgb), 0.95),
+    2px 2px 0 rgba(var(--accent-rgb), 0.8),
+    3px 3px 0 rgba(var(--accent-rgb), 0.65),
+    4px 4px 0 rgba(var(--accent-rgb), 0.5),
+    5px 5px 0 rgba(var(--accent-rgb), 0.35),
+    6px 6px 0 rgba(var(--accent-rgb), 0.2),
+    12px 18px 22px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- Page change: a real page turning on its spine ---------- */
+.main-content {
+  perspective: 1400px;
+  /* Pages can be very tall: keep the vanishing point near the top of the
+     screen, or the turning page looks skewed instead of hinged */
+  perspective-origin: 50% 320px;
+}
+
+.page-enter {
+  position: relative;
+  animation-name: page-turn-3d;
+  animation-duration: 760ms;
+}
+
+/* The shadow that crosses a page as it comes down flat */
+.page-enter::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.3), transparent 55%);
+  opacity: 0;
+  animation: page-shade 760ms ease-out both;
+}
+
+@keyframes page-turn-3d {
+  from { opacity: 0; transform: rotateY(-20deg) translateX(34px); }
+  45% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes page-shade {
+  from { opacity: 0.9; }
+  to { opacity: 0; }
+}
+
+/* ---------- The fold: an actual crease across the page ---------- */
+.the-fold {
+  height: 30px;
+  border-top: none;
+  box-shadow: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.07) 40%,
+    rgba(0, 0, 0, 0.26) 49%,
+    rgba(255, 255, 255, 0.22) 52%,
+    rgba(255, 255, 255, 0.05) 62%,
+    transparent 100%
+  );
+}
+
+.the-fold span {
+  top: 0.55rem;
+}
+
+/* ---------- Lead story: the corner of the page peels up ---------- */
+.fp-lead::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+  background: linear-gradient(
+    315deg,
+    var(--color-bg-app) 0 49%,
+    var(--color-border) 49% 54%,
+    var(--color-bg-surface-elevated) 54%
+  );
+  box-shadow: -5px -5px 9px -5px rgba(0, 0, 0, 0.45);
+  transition: width 260ms cubic-bezier(0.22, 0.61, 0.36, 1), height 260ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .fp-lead:hover::before {
+    width: 62px;
+    height: 62px;
+  }
+}
+
+/* ---------- Buttons: keys you press down ---------- */
+.btn-primary,
+.btn-secondary {
+  transition: translate 90ms ease, box-shadow 90ms ease, background-color 160ms ease, border-color 160ms ease,
+    color 160ms ease;
+}
+
+.btn-primary:not(:disabled) {
+  box-shadow: 0 3px 0 0 rgba(var(--accent-rgb), 0.9), 0 9px 12px -6px rgba(0, 0, 0, 0.5);
+}
+
+.btn-secondary:not(:disabled) {
+  box-shadow: 0 3px 0 0 var(--color-border), 0 9px 12px -7px rgba(0, 0, 0, 0.4);
+}
+
+@media (hover: hover) {
+  :is(.btn-primary, .btn-secondary):hover:not(:disabled) {
+    translate: 0 -1px;
+  }
+}
+
+/* Pressed: the key goes down onto its shadow */
+:is(.btn-primary, .btn-secondary):active:not(:disabled) {
+  translate: 0 3px;
+  box-shadow: 0 0 0 0 transparent, 0 2px 3px -2px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- Article details: the paper unfolds from its top edge ---------- */
+.article-details {
+  transform-origin: 50% 0%;
+  animation: unfold 620ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes unfold {
+  from { opacity: 0; transform: perspective(1400px) rotateX(-68deg); }
+  55% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Clippings that lift off the page ---------- */
+.similar-article-card,
+.match-activity-item {
+  transition: translate 220ms cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 220ms ease;
+}
+
+@media (hover: hover) {
+  .similar-article-card:hover,
+  .match-activity-item:hover {
+    translate: 0 -3px;
+    box-shadow: 0 18px 20px -16px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* ---------- Sidebar: the spine of the paper ---------- */
+.app-sidebar {
+  box-shadow: inset -12px 0 16px -14px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- Reduced motion: keep the depth, drop the movement ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .card:hover,
+  .similar-article-card:hover,
+  .match-activity-item:hover,
+  :is(.btn-primary, .btn-secondary):hover:not(:disabled),
+  :is(.btn-primary, .btn-secondary):active:not(:disabled) {
+    translate: none;
+  }
+
+  .grid-metrics > .metric-card {
+    rotate: none;
+  }
+
+  .page-enter::before {
+    display: none;
+  }
+}

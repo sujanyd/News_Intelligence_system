@@ -22,10 +22,18 @@ export function pageToHash(tab, params = null) {
   return queryText ? `#/${tab}?${queryText}` : `#/${tab}`
 }
 
+// The largest ID the backend's database can store
+const MAX_ID = 2147483647
+
+// "12" -> true; "abc", "-1", "0", "1.5" and numbers that are too large -> false
+function isValidId(text) {
+  return /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= MAX_ID
+}
+
 /**
  * The page a URL hash points to (the opposite of pageToHash).
  * Unknown or missing pages open the dashboard. Whole numbers come back as
- * numbers ("12" -> 12), because the pages use number IDs.
+ * numbers ("12" -> 12), because the pages use number IDs. Invalid IDs are dropped.
  *
  * @param {string} hash - e.g. window.location.hash
  * @returns {{ tab: string, params: Object | null }}
@@ -37,7 +45,13 @@ export function hashToPage(hash) {
 
   const params = {}
   for (const [key, value] of new URLSearchParams(queryText)) {
-    params[key] = /^\d+$/.test(value) ? Number(value) : value
+    if (key.endsWith('Id')) {
+      // IDs must be whole numbers the backend can store. Anything else
+      // (#/articles?articleId=abc) is left out, so the page opens normally.
+      if (isValidId(value)) params[key] = Number(value)
+    } else {
+      params[key] = /^\d+$/.test(value) ? Number(value) : value
+    }
   }
   return { tab, params: Object.keys(params).length > 0 ? params : null }
 }

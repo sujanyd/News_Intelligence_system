@@ -132,6 +132,30 @@ class TestContentExtractionService:
         assert "committed to maintaining maximum employment" in quote.quote_text
         assert quote.speaker_name == "Powell"
 
+    def test_endless_word_is_not_stored_as_a_name(self, db_session: Session, sample_source: NewsSource):
+        """
+        Regression: an article that is one endless "word" produced a topic name of
+        500,000 characters. Name columns hold 255, so PostgreSQL rejected the insert
+        and the route crashed with HTTP 500 (SQLite does not check the length).
+        """
+        article = Article(
+            source_id=sample_source.id,
+            title="Stress test article",
+            content="X" * 5000 + " said the Council of Verrano on Friday.",
+            url="https://reuters.com/stress/endless-word",
+        )
+        db_session.add(article)
+        db_session.commit()
+
+        analysis = ContentExtractionService().extract_and_store_article_content(
+            db=db_session, article_id=article.id
+        )
+
+        assert analysis.status == "completed"
+        assert all(len(topic.topic_name) <= 255 for topic in analysis.topics)
+        assert all(len(link.entity.name) <= 255 for link in analysis.entities)
+        assert all(len(quote.speaker_name or "") <= 255 for quote in analysis.quotes)
+
     def test_entity_deduplication_and_reuse(self, db_session: Session, sample_source: NewsSource):
         # Create an existing entity
         existing_entity = Entity(

@@ -47,6 +47,14 @@ from app.services.matching import COMMON_STOPWORDS
 
 logger = logging.getLogger(__name__)
 
+# Topic names, entity names and speaker names are stored in VARCHAR(255) columns
+MAX_NAME_LENGTH = 255
+
+
+def fits_name_column(text: Optional[str]) -> bool:
+    """True when the text is not empty and short enough for a name column."""
+    return bool(text) and 0 < len(text.strip()) <= MAX_NAME_LENGTH
+
 # Common honorifics and titles for identifying person names
 HONORIFICS = {
     "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "dr", "dr.", "prof", "prof.",
@@ -507,6 +515,8 @@ class ContentExtractionService:
 
         # 2. Store AnalysisTopic records
         for top_data in extracted_topics:
+            if not fits_name_column(top_data["topic_name"]):
+                continue  # e.g. one endless "word": not a real topic, and it cannot be stored
             topic_record = AnalysisTopic(
                 analysis_id=analysis.id,
                 topic_name=top_data["topic_name"],
@@ -521,6 +531,8 @@ class ContentExtractionService:
         # 3. Store Entity & AnalysisEntity records (reusing existing entities by name)
         for ent_data in extracted_entities:
             ent_name = ent_data["name"].strip()
+            if not fits_name_column(ent_name):
+                continue  # not a real name, and it cannot be stored
             # Reuse canonical entity if already present in database (also safe when
             # another article with the same new name is analysed at the same moment)
             canonical_entity = get_or_create_entity(
@@ -561,8 +573,9 @@ class ContentExtractionService:
             quote_record = AnalysisQuote(
                 analysis_id=analysis.id,
                 quote_text=q_data["quote_text"],
-                speaker_name=q_data["speaker_name"],
-                speaker_title=q_data["speaker_title"],
+                # A "speaker" longer than the column is a mis-read: keep the quote without it
+                speaker_name=q_data["speaker_name"] if fits_name_column(q_data["speaker_name"]) else None,
+                speaker_title=q_data["speaker_title"] if fits_name_column(q_data["speaker_title"]) else None,
                 source_type=q_data["source_type"],
                 is_opinion=q_data["is_opinion"],
                 sentiment_score=q_data["sentiment_score"],

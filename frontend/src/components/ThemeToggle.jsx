@@ -44,10 +44,14 @@ export function ThemeToggle() {
     const reduceMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (typeof document.startViewTransition === 'function' && !reduceMotion) {
-      document.startViewTransition(() => {
+      const transition = document.startViewTransition(() => {
         document.documentElement.dataset.theme = nextTheme
         setStoredTheme(nextTheme)
       })
+      // Clicking again before the animation ends cancels it. The browser reports
+      // that as a rejected promise; the theme has still changed, so ignore it.
+      transition.ready?.catch(() => {})
+      transition.finished?.catch(() => {})
     } else {
       setStoredTheme(nextTheme)
     }

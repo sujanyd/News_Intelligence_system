@@ -465,6 +465,7 @@ export function Articles({ initialSourceId = null, initialArticleId = null }) {
               type="search"
               className="form-input"
               placeholder="e.g. budget"
+              maxLength={200}
               value={searchText}
               onChange={handleSearchChange}
             />

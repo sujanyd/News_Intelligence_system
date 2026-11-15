@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
 from app.core.config import settings
+from app.core.request_guard import request_guard
 from app.api.v1.endpoints import health
 from app.api.v1.router import api_v1_router
 from app.db.session import SessionLocal
@@ -75,6 +76,11 @@ def create_application() -> FastAPI:
         debug=settings.DEBUG,
         lifespan=lifespan,
     )
+
+    # Reject values the database cannot store (numbers out of range, zero bytes)
+    # with a clear 422 instead of a crash. Added before CORS so that CORS wraps it
+    # and the browser can read the 422.
+    application.middleware("http")(request_guard)
 
     # Enable Cross-Origin Resource Sharing (CORS) for local frontend development
     application.add_middleware(

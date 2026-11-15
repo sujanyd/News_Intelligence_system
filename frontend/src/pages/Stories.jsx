@@ -24,9 +24,17 @@ import { STORIES_AVAILABLE } from '../api/newsApi'
  * Stories only come from the real backend. In mock mode the page says so
  * instead of showing made-up stories.
  */
+// The view to start with. A story or event view without its ID (for example
+// from a hand-edited address) falls back to the list.
+function firstView(initialView) {
+  if (initialView?.name === 'story' && initialView.storyId) return initialView
+  if (initialView?.name === 'event' && initialView.eventId) return initialView
+  return { name: 'list' }
+}
+
 export function Stories({ initialView = null }) {
   // Another page can open a story or an event directly (see navigation.js)
-  const [view, setView] = useState(initialView || { name: 'list' })
+  const [view, setView] = useState(() => firstView(initialView))
 
   // Change the view and jump to the top, where the new view starts
   function goTo(newView) {
