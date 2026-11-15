@@ -26,8 +26,9 @@ describe('News Bias and Framing Analysis System - Dashboard & Navigation Tests',
     expect(screen.getByText('News sources')).toBeDefined()
     expect(screen.getByText('Stories and events')).toBeDefined()
     expect(screen.getByText('Comparable stories')).toBeDefined()
-    // Mock mode: stories need the real backend, so their cards say so
-    expect((await screen.findAllByText('Needs the real backend')).length).toBe(4)
+    // Mock mode: stories / events, comparable stories, comparisons, reports and
+    // flagged articles need the real backend, so their cards say so
+    expect((await screen.findAllByText('Needs the real backend')).length).toBe(5)
   })
 
   it('renders the recent articles section with articles from the API', async () => {

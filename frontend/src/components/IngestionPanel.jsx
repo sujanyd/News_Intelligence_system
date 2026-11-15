@@ -3,7 +3,7 @@ import Card from './Card'
 import StatusBadge from './StatusBadge'
 import AlertMessage from './AlertMessage'
 import DataTable from './DataTable'
-import { fetchLatestCollectionTime } from '../api/newsApi'
+import { INGESTION_AVAILABLE, fetchLatestCollectionTime, fetchSchedulerStatus } from '../api/newsApi'
 import { formatDate } from '../utils/formatDate'
 
 /**
@@ -17,6 +17,8 @@ import { formatDate } from '../utils/formatDate'
  *   save a history of runs.
  * - "Last article collected" is the newest retrieved_at of the articles
  *   (see fetchLatestCollectionTime), loaded on open and after each run.
+ * - "Automatic collection" comes from GET /ingestion/scheduler/status
+ *   (real backend only). The backend counts runs only since it last started.
  *
  * @param {Object} props
  * @param {boolean} props.isAvailable - false when collection cannot run (e.g. mock mode)
@@ -33,6 +35,53 @@ export function IngestionPanel({ isAvailable, unavailableReason, onRun, onSucces
   // { latestRetrievedAt, articlesChecked }, null while loading, 'failed' on error
   const [latest, setLatest] = useState(null)
   const [latestReloadCount, setLatestReloadCount] = useState(0)
+
+  // The automatic collection: the backend's status, null while loading, 'failed' on error
+  const [scheduler, setScheduler] = useState(null)
+
+  useEffect(() => {
+    if (!INGESTION_AVAILABLE) return undefined
+    let isCurrentRequest = true
+    fetchSchedulerStatus()
+      .then((value) => {
+        if (isCurrentRequest) setScheduler(value)
+      })
+      .catch(() => {
+        if (isCurrentRequest) setScheduler('failed')
+      })
+    return () => {
+      isCurrentRequest = false
+    }
+  }, [latestReloadCount])
+
+  function renderScheduler() {
+    if (scheduler === null) return 'Loading...'
+    if (scheduler === 'failed') return 'Status could not be loaded'
+    if (!scheduler.enabled) return 'Off (news is only collected when someone presses the button)'
+
+    const parts = [
+      scheduler.interval_minutes ? `On, every ${scheduler.interval_minutes} minutes` : 'On',
+    ]
+    if (scheduler.total_runs !== null) {
+      const failed = scheduler.failed_runs ? `, ${scheduler.failed_runs} failed` : ''
+      parts.push(
+        `${scheduler.total_runs} automatic ${scheduler.total_runs === 1 ? 'run' : 'runs'} since the backend started${failed}`
+      )
+    }
+    const lastRun = scheduler.last_run
+    if (scheduler.last_run_time && lastRun) {
+      if (lastRun.status === 'failed') {
+        parts.push(`last run ${formatDate(scheduler.last_run_time)} failed${lastRun.error ? `: ${lastRun.error}` : ''}`)
+      } else {
+        const inserted =
+          lastRun.articles_inserted === null ? '' : `, ${lastRun.articles_inserted} new articles`
+        parts.push(`last run ${formatDate(scheduler.last_run_time)}${inserted}`)
+      }
+    } else {
+      parts.push('no automatic run yet')
+    }
+    return parts.join(' · ')
+  }
 
   useEffect(() => {
     let isCurrentRequest = true
@@ -126,9 +175,14 @@ export function IngestionPanel({ isAvailable, unavailableReason, onRun, onSucces
       <p className="ingestion-note" data-testid="latest-collection">
         <strong>Last article collected:</strong> {renderLatest()}
         <br />
-        The backend keeps no history of collection runs, so this is the newest collection time
-        among the 100 most recently published articles.
+        The newest collection time among the 100 most recently published articles.
       </p>
+
+      {INGESTION_AVAILABLE && (
+        <p className="ingestion-note" data-testid="scheduler-status">
+          <strong>Automatic collection:</strong> {renderScheduler()}
+        </p>
+      )}
 
       {isRunning && (
         <p className="ingestion-note" role="status">

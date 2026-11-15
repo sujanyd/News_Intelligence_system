@@ -315,6 +315,26 @@ describe('StoryComparison', () => {
     expect(createComparison.mock.calls[0][0].articleIds).toEqual([1, 2, 3])
   })
 
+  it('saves only the ticked articles, and needs at least 2', async () => {
+    createComparison.mockResolvedValue(COMPARISON)
+    render(<StoryComparison onSaved={() => {}} />)
+    fireEvent.change(await screen.findByLabelText('Story'), { target: { value: '10' } })
+    await screen.findByText('Headlines and framing')
+
+    // Untick the second BBC article: 2 of 3 are left
+    fireEvent.click(screen.getByLabelText('BBC News: Second BBC article'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save the 2 chosen articles as a comparison' }))
+    await vi.waitFor(() => expect(createComparison).toHaveBeenCalled())
+    expect(createComparison.mock.calls[0][0].articleIds).toEqual([1, 3])
+    // Wait until saving has finished ("Saving..." is gone)
+    await screen.findByRole('button', { name: 'Save these two as a comparison' })
+
+    // Untick one more: only 1 is left, so saving is not possible
+    fireEvent.click(screen.getByLabelText('NPR News: Tehran reacts to midterms'))
+    const button = screen.getByRole('button', { name: 'Choose at least 2 articles to save' })
+    expect(button.disabled).toBe(true)
+  })
+
   it('says when both articles come from one publisher', async () => {
     render(<StoryComparison />)
     fireEvent.change(await screen.findByLabelText('Story'), { target: { value: '10' } })

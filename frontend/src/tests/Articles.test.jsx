@@ -123,7 +123,7 @@ describe('Articles page', () => {
     expect(screen.queryByText(FIRST_TITLE)).toBeNull()
     expect(fetchArticles).toHaveBeenLastCalledWith({ limit: 100, offset: 0, sourceId: undefined })
     expect(screen.getByText('Showing 1–2 of 2 matches for "fuel"')).toBeDefined()
-    expect(screen.getByText(/backend has no title search yet/)).toBeDefined()
+    expect(screen.getByText(/backend has no search, sort or content filter/)).toBeDefined()
   })
 
   it('does not send a request for every letter typed', async () => {
@@ -165,7 +165,7 @@ describe('Articles page', () => {
     // The Daily Ledger budget article is filtered out by the backend (source_id=2)
     expect(screen.queryByText(FIRST_TITLE)).toBeNull()
     expect(fetchArticles).toHaveBeenLastCalledWith({ limit: 100, offset: 0, sourceId: '2' })
-    expect(screen.getByText(/searches the newest 100 articles from Global Wire/)).toBeDefined()
+    expect(screen.getByText(/works on the newest 100 articles from Global Wire/)).toBeDefined()
   })
 
   it('splits search results into pages without new requests', async () => {

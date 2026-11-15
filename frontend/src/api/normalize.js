@@ -914,3 +914,35 @@ export function toDuplicateCheck(raw) {
     reason: typeof raw.reason === 'string' ? raw.reason : '',
   }
 }
+
+/**
+ * Checks GET /ingestion/scheduler/status (app/services/scheduler.py).
+ * The backend keeps these numbers in memory, so they start again from 0
+ * whenever the backend restarts.
+ *
+ * Required: enabled (true/false). last_run_summary may be null (no run yet);
+ * when present it has status 'success' (with the run counts) or 'failed'
+ * (with an error).
+ */
+export function toSchedulerStatus(raw) {
+  if (!isObject(raw) || typeof raw.enabled !== 'boolean') {
+    throw new ApiError('The backend sent the scheduler status in an unexpected format.')
+  }
+  const wholeNumber = (value) => (Number.isInteger(value) && value >= 0 ? value : null)
+  const summary = isObject(raw.last_run_summary) ? raw.last_run_summary : null
+  return {
+    enabled: raw.enabled,
+    // true while the repeating background loop is active (not "a run is going now")
+    is_running: raw.is_running === true,
+    interval_minutes: wholeNumber(raw.interval_minutes),
+    total_runs: wholeNumber(raw.total_runs),
+    failed_runs: wholeNumber(raw.failed_runs),
+    last_run_time: typeof raw.last_run_time === 'string' ? raw.last_run_time : null,
+    last_run: summary && {
+      status: summary.status === 'success' || summary.status === 'failed' ? summary.status : null,
+      articles_inserted: wholeNumber(summary.articles_inserted),
+      feed_errors: wholeNumber(summary.feed_errors),
+      error: typeof summary.error === 'string' ? summary.error : '',
+    },
+  }
+}

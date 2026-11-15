@@ -28,6 +28,7 @@ import {
   toPoliticalAnalysis,
   toToneFraming,
   toFeed,
+  toSchedulerStatus,
   toAiDetection,
   toComparison,
   toComparisonSummary,
@@ -71,6 +72,8 @@ export const ENDPOINTS = {
   articleToneFraming: (id) => `${API_PREFIX}/articles/${encodeURIComponent(id)}/tone-framing`,
   // RSS feeds the news collection reads (app/api/v1/endpoints/ingestion.py)
   ingestionFeeds: `${API_PREFIX}/ingestion/feeds`,
+  // Status of the automatic (scheduled) RSS collection (app/services/scheduler.py)
+  schedulerStatus: `${API_PREFIX}/ingestion/scheduler/status`,
   // Comparisons and reports (app/api/v1/endpoints/comparison_report.py)
   comparisons: `${API_PREFIX}/comparisons`,
   comparison: (id) => `${API_PREFIX}/comparisons/${encodeURIComponent(id)}`,
@@ -700,6 +703,21 @@ export async function countEvents() {
     return toList(data, 'event').items
   })
   return { count: items.length, isComplete }
+}
+
+/**
+ * The status of the automatic news collection: on or off, how often it runs,
+ * how many runs since the backend started, and the last run.
+ * Endpoint: GET /ingestion/scheduler/status (real backend only)
+ *
+ * @returns {Promise<Object>} see toSchedulerStatus in normalize.js
+ */
+export async function fetchSchedulerStatus() {
+  if (!INGESTION_AVAILABLE) {
+    throw new ApiError('The scheduler status only works with the real backend (VITE_USE_MOCK_DATA=false).')
+  }
+  const data = await apiGet(ENDPOINTS.schedulerStatus)
+  return toSchedulerStatus(data)
 }
 
 /**

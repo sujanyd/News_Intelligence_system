@@ -8,4 +8,7 @@ window.scrollTo = () => {}
 // Automatically unmount and cleanup DOM after each test
 afterEach(() => {
   cleanup()
+  // The app keeps the open page in the address (#/articles ...). jsdom keeps
+  // the address between tests, so start every test at the plain start page.
+  window.history.replaceState(null, '', '/')
 })

@@ -430,6 +430,8 @@ export function StoryComparison({ onSaved = null }) {
               >
                 {chosenIds.length === story.articles.length
                   ? `Save all ${story.articles.length} articles as a comparison`
+                  : chosenIds.length < 2
+                  ? 'Choose at least 2 articles to save'
                   : `Save the ${chosenIds.length} chosen articles as a comparison`}
               </button>
             )}
