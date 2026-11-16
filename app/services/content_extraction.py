@@ -42,7 +42,7 @@ from app.models.analysis_quote import AnalysisQuote
 from app.models.analysis_topic import AnalysisTopic
 from app.models.article import Article
 from app.models.article_analysis import ArticleAnalysis
-from app.services.entities import get_or_create_entity
+from app.services.entities import get_entity_alias_service, get_or_create_entity
 from app.services.matching import COMMON_STOPWORDS
 
 logger = logging.getLogger(__name__)
@@ -103,23 +103,60 @@ FACTUAL_MARKERS = re.compile(
 )
 
 
+COMMON_ABBREVIATIONS = {
+    "mr.", "mrs.", "ms.", "dr.", "prof.", "gen.", "sen.", "rep.", "gov.",
+    "u.s.", "u.k.", "u.n.", "e.u.", "fed.", "dept.", "corp.", "inc.", "ltd.",
+    "co.", "no.", "vs.", "jan.", "feb.", "mar.", "apr.", "jun.", "jul.",
+    "aug.", "sep.", "sept.", "oct.", "nov.", "dec.", "a.m.", "p.m.", "i.e.", "e.g."
+}
+
+
 def split_sentences(text: str) -> List[Tuple[str, int, int]]:
     """
-    Splits text into sentences while retaining the start and end character offsets.
-    Handles standard sentence terminators (. ! ?) without splitting on common abbreviations.
+    Splits text into complete sentences while retaining start and end character offsets.
+    Does not split on decimal numbers, abbreviations (e.g. U.S., Mr., Dr.), or within quotes.
     """
     if not text:
         return []
 
-    pattern = re.compile(r'[^.!?]+[.!?]?', re.UNICODE)
-    sentences = []
-    for match in pattern.finditer(text):
-        sentence_str = match.group().strip()
+    # Regex finding sentence endings (.!? followed by whitespace or quote and capitalized word / end of text)
+    # Protect common periods in abbreviations or numbers
+    raw_sentences = []
+    # Pattern looks for sentence terminator followed by space and capital letter or end of string
+    sentence_end_pattern = re.compile(r'([.!?]+)([\'"”’]?)(?:\s+(?=[A-Z0-9"“\'‘])|$)')
+    
+    current_start = 0
+    pos = 0
+    while pos < len(text):
+        match = sentence_end_pattern.search(text, pos)
+        if not match:
+            # Remainder of text
+            remaining = text[current_start:].strip()
+            if remaining:
+                raw_sentences.append((remaining, current_start, len(text)))
+            break
+
+        punct_start = match.start(1)
+        punct_end = match.end()
+        
+        # Check if the preceding token is an abbreviation (e.g., 'U.S.', 'Mr.')
+        preceding_text = text[current_start:punct_start + len(match.group(1))].strip()
+        last_word = preceding_text.split()[-1].lower() if preceding_text.split() else ""
+        
+        # If last word looks like an abbreviation (e.g. 'U.S.', 'Mr.') or number with decimal (e.g. 3.5), continue searching
+        is_single_letter_abbr = bool(re.search(r'^[a-z]\.$', last_word))
+        is_numeric_decimal = bool(re.search(r'^\d+\.$', last_word))
+        if last_word in COMMON_ABBREVIATIONS or is_single_letter_abbr or is_numeric_decimal:
+            pos = match.end()
+            continue
+
+        sentence_str = text[current_start:punct_end].strip()
         if len(sentence_str) > 1:
-            start = match.start()
-            end = match.end()
-            sentences.append((sentence_str, start, end))
-    return sentences
+            raw_sentences.append((sentence_str, current_start, current_start + len(sentence_str)))
+        current_start = match.end()
+        pos = current_start
+
+    return raw_sentences
 
 
 class ArticleContentExtractor:
@@ -383,7 +420,8 @@ class ArticleContentExtractor:
         quotes: List[Dict[str, Any]] = []
 
         # Regex for quotes enclosed in quotation marks: "...", '...', “...”, ‘...’
-        quote_regex = re.compile(r'["“]([^"”]{6,400})["”]|[\'‘]([^\'’]{6,400})[\'’]')
+        # Supports multiline quotes up to 2000 chars without truncating
+        quote_regex = re.compile(r'["“]([^"”]{4,2000})["”]|[\'‘]([^\'’]{4,2000})[\'’]', re.DOTALL)
 
         for match in quote_regex.finditer(text):
             quote_content = match.group(1) or match.group(2)
@@ -400,14 +438,22 @@ class ArticleContentExtractor:
             speaker_name: Optional[str] = None
             speaker_title: Optional[str] = None
 
-            # First check context immediately following the quote (highest priority in news writing: "..." said Elena Rostova)
+            # First check context immediately following the quote (highest priority in news writing: "..." said Elena Rostova, or "..." said Dr. Elena Rostova)
+            # Honorifics sorted by length descending so "dr." matches before "dr"
+            sorted_hon = "|".join(re.escape(h) for h in sorted(HONORIFICS, key=len, reverse=True))
             for verb in ATTRIBUTION_VERBS:
-                after_match = re.search(rf'^\s*[,.]?\s*{re.escape(verb)}\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)', context_after, re.IGNORECASE)
+                after_match = re.search(
+                    r'^\s*[,.]?\s*' + re.escape(verb) + r'\s+(?:(?i:' + sorted_hon + r')\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)',
+                    context_after,
+                )
                 if after_match:
                     speaker_name = after_match.group(1).strip()
                     break
 
-                after_match2 = re.search(rf'^\s*[,.]?\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+{re.escape(verb)}', context_after, re.IGNORECASE)
+                after_match2 = re.search(
+                    r'^\s*[,.]?\s*(?:(?i:' + sorted_hon + r')\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+' + re.escape(verb),
+                    context_after,
+                )
                 if after_match2:
                     speaker_name = after_match2.group(1).strip()
                     break
@@ -415,7 +461,10 @@ class ArticleContentExtractor:
             # If not found after quote, check context before quote: Elena Rostova said, "..."
             if not speaker_name:
                 for verb in ATTRIBUTION_VERBS:
-                    before_match = re.search(rf'([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+{re.escape(verb)}\s*[,:]?\s*$', context_before, re.IGNORECASE)
+                    before_match = re.search(
+                        r'(?:(?i:' + sorted_hon + r')\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s+' + re.escape(verb) + r'\s*[,:]?\s*$',
+                        context_before,
+                    )
                     if before_match:
                         speaker_name = before_match.group(1).strip()
                         break
@@ -423,9 +472,11 @@ class ArticleContentExtractor:
             # If speaker identified, check if preceding words contain honorific or title
             if speaker_name:
                 combined_context = f"{context_before} {context_after}"
-                for h in HONORIFICS:
+                for h in sorted(HONORIFICS, key=len, reverse=True):
                     if h.lower() in combined_context.lower():
                         speaker_title = h.title()
+                        if not speaker_title.endswith(".") and h in {"mr", "mrs", "ms", "dr", "prof"}:
+                            speaker_title = f"{speaker_title}."
                         break
 
             quotes.append({
@@ -528,19 +579,27 @@ class ContentExtractionService:
             )
             db.add(topic_record)
 
-        # 3. Store Entity & AnalysisEntity records (reusing existing entities by name)
+        # 3. Store Entity & AnalysisEntity records (resolving aliases to canonical entities)
+        alias_service = get_entity_alias_service()
         for ent_data in extracted_entities:
             ent_name = ent_data["name"].strip()
             if not fits_name_column(ent_name):
                 continue  # not a real name, and it cannot be stored
-            # Reuse canonical entity if already present in database (also safe when
-            # another article with the same new name is analysed at the same moment)
-            canonical_entity = get_or_create_entity(
+            # Resolve canonical entity (checking aliases and context)
+            canonical_entity, conf, is_alias = alias_service.resolve_entity(
                 db,
-                name=ent_name,
+                raw_mention=ent_name,
                 entity_type=ent_data["entity_type"],
+                context_text=full_text,
                 description=f"Auto-extracted entity ({ent_data['entity_type']})",
             )
+
+            # Check if this canonical entity was already added to this analysis run
+            existing_ae = next((ae for ae in analysis.entities if ae.entity_id == canonical_entity.id), None)
+            if existing_ae:
+                existing_ae.mention_count += ent_data["mention_count"]
+                existing_ae.salience_score = max(existing_ae.salience_score or 0.0, ent_data["salience_score"])
+                continue
 
             # Create AnalysisEntity association
             analysis_entity = AnalysisEntity(
@@ -553,6 +612,7 @@ class ContentExtractionService:
                 created_at=datetime.now(timezone.utc),
             )
             db.add(analysis_entity)
+            analysis.entities.append(analysis_entity)
 
         # 4. Store AnalysisFact records
         for fact_data in extracted_facts:

@@ -35,6 +35,7 @@ from app.models.article import Article
 from app.models.article_embedding import ArticleEmbedding
 from app.models.article_match import ArticleMatch
 from app.models.event import Event
+from app.services.event_time import get_event_time_service
 from app.schemas.article_match import (
     ArticleMatchResponse,
     ArticleMatchSignalDetail,
@@ -265,11 +266,24 @@ class ArticleMatchingService:
         entities_2 = extract_salient_entities(text_2)
         entity_score, shared_entities = compute_entity_overlap(entities_1, entities_2)
 
-        # 3. Publication time delta
+        # 3. Publication time delta & Event time delta
         time_diff_hours: Optional[float] = None
         if article_1.published_at and article_2.published_at:
             delta = abs(article_1.published_at - article_2.published_at)
             time_diff_hours = round(delta.total_seconds() / 3600.0, 2)
+
+        # Check extracted event time compatibility
+        et_service = get_event_time_service()
+        ev_time_1 = et_service.extract_event_time(article_1.content or article_1.title or "", article_1.published_at)
+        ev_time_2 = et_service.extract_event_time(article_2.content or article_2.title or "", article_2.published_at)
+        event_time_conflict = False
+        event_time_match = False
+        if ev_time_1.event_time and ev_time_2.event_time:
+            ev_delta_hours = abs((ev_time_1.event_time - ev_time_2.event_time).total_seconds()) / 3600.0
+            if ev_delta_hours > 36.0:
+                event_time_conflict = True
+            elif ev_delta_hours <= 12.0:
+                event_time_match = True
 
         # 4. Relational Event/Story knowledge
         event_match = False
@@ -311,7 +325,7 @@ class ArticleMatchingService:
             return label, composite_similarity, confidence, signals
 
         # Publication recency penalty: events happening weeks apart are typically RELATED or DIFFERENT
-        is_same_timeframe = time_diff_hours is None or time_diff_hours <= 96.0  # within 4 days
+        is_same_timeframe = (time_diff_hours is None or time_diff_hours <= 96.0) and not event_time_conflict
 
         # Rule B: Strong SAME evidence
         # High headline similarity (> 0.82) + significant shared entities (> 0.20 or >= 2 shared entities) + close timeframe
@@ -327,7 +341,30 @@ class ArticleMatchingService:
             confidence = min(0.90, 0.60 + 0.25 * b_sim + 0.15 * entity_score)
             return label, composite_similarity, round(confidence, 4), signals
 
+        # Balanced multi-signal SAME: Moderate-high headline (> 0.72) + body (> 0.68) + shared entities + matching event times
+        if (
+            head_sim >= 0.72
+            and b_sim is not None
+            and b_sim >= 0.68
+            and has_strong_entity_evidence
+            and (event_time_match or is_same_timeframe)
+            and not event_time_conflict
+        ):
+            label = "SAME"
+            confidence = min(0.88, 0.55 + 0.20 * head_sim + 0.15 * b_sim + 0.10 * entity_score)
+            return label, composite_similarity, round(confidence, 4), signals
+
         # Rule C: RELATED evidence
+        # When time difference is massive (> 14 days / 336 hours) or event times conflict,
+        # low semantic similarity (headline < 0.40 and body < 0.45) indicates DIFFERENT occurrences,
+        # even if the same prominent person or politician is mentioned.
+        is_long_time_gap = (time_diff_hours is not None and time_diff_hours > 336.0) or event_time_conflict
+        is_weak_semantics = (head_sim < 0.40) and (b_sim is None or b_sim < 0.45)
+        if is_long_time_gap and is_weak_semantics and not story_match:
+            label = "DIFFERENT"
+            confidence = min(0.92, 0.65 + 0.35 * (1.0 - composite_similarity))
+            return label, composite_similarity, round(confidence, 4), signals
+
         # Same overarching story or moderate similarity (headline > 0.50 or body > 0.55 or shared entities >= 1)
         if story_match or head_sim >= 0.52 or (b_sim is not None and b_sim >= 0.55) or entity_score >= 0.15 or len(shared_entities) >= 1:
             label = "RELATED"

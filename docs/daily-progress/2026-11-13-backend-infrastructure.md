@@ -36,7 +36,7 @@ All three deferred infrastructure tasks for the Multi-Source News Intelligence S
 ## 2. PostgreSQL Live Verification Results
 
 - **Database Engine**: PostgreSQL 18.6 on Darwin aarch64.
-- **Connection String**: `postgresql+psycopg://postgres:Sujan%408904@localhost:5432/news_bias_db` (using Psycopg 3.3.6).
+- **Connection String**: `postgresql+psycopg://postgres:<DB_PASSWORD>@localhost:5432/news_bias_db` (using Psycopg 3.3.6).
 - **Alembic Version Table**: Initialized and stamped to revision `0002_remaining_tables_and_constraints`.
 - **All 21 Model Tables Verified**:
   1. `news_sources` (cols: 4, PK: `id`)

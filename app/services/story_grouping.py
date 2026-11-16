@@ -33,6 +33,7 @@ from app.models.article_match import ArticleMatch
 from app.models.event import Event
 from app.models.story import Story
 from app.schemas.story_event import GroupArticleResult
+from app.services.event_time import get_event_time_service
 from app.services.matching import (
     ArticleMatchingService,
     extract_salient_entities,
@@ -174,8 +175,23 @@ class StoryEventGroupingService:
             match_rec, anchor_art, existing_event = same_target
             story = existing_event.story
 
+            # Extract event time from article content
+            et_service = get_event_time_service()
+            ext_time = et_service.extract_event_time(article.content or article.title or "", article.published_at)
+
             # Assign article to this existing event
             article.event_id = existing_event.id
+
+            # If existing event has unknown event_time but new article has extracted event time, update it
+            if existing_event.event_time is None and ext_time.event_time is not None:
+                existing_event.event_time = ext_time.event_time
+                existing_event.event_time_precision = ext_time.precision
+            elif existing_event.event_time is not None and ext_time.event_time is not None:
+                # Check for disagreement (> 24 hours difference)
+                delta_sec = abs((existing_event.event_time - ext_time.event_time).total_seconds())
+                if delta_sec > 86400:
+                    existing_event.event_time_disagreement = True
+
             db.commit()
             db.refresh(article)
 
@@ -214,12 +230,16 @@ class StoryEventGroupingService:
         if related_target:
             match_rec, anchor_art, existing_story = related_target
 
+            # Extract real event time from text, rather than defaulting to published_at
+            et_service = get_event_time_service()
+            ext_time = et_service.extract_event_time(article.content or article.title or "", article.published_at)
+
             # Related coverage means it belongs to the SAME STORY, but is a DIFFERENT EVENT.
             # Never conflate publication time with actual real-world event occurrence time.
             new_event = Event(
                 story_id=existing_story.id,
-                event_time=None,  # Independent of published_at
-                event_time_precision="unknown",
+                event_time=ext_time.event_time,
+                event_time_precision=ext_time.precision,
                 event_time_disagreement=False,
             )
             db.add(new_event)
@@ -313,13 +333,19 @@ class StoryEventGroupingService:
         db.add(new_story)
         db.flush()
 
-        # Real-world event time is distinct from publication time (published_at) and retrieval time (retrieved_at).
-        # When an explicit article publication timestamp is provided, initialize initial event_time from published_at
-        # with date precision unless overridden later by deeper temporal extraction.
+        # Extract real event time from text, rather than automatically assuming published_at.
+        # If text does not specify an explicit date, fall back to article.published_at with 'date' precision
+        # to ensure initial events maintain a timeline baseline while recording that it came from published date.
+        et_service = get_event_time_service()
+        ext_time = et_service.extract_event_time(article.content or article.title or "", article.published_at)
+
+        event_time_val = ext_time.event_time if ext_time.event_time is not None else article.published_at
+        event_time_prec = ext_time.precision if ext_time.event_time is not None else ("date" if article.published_at else "unknown")
+
         new_event = Event(
             story_id=new_story.id,
-            event_time=article.published_at if article.published_at else None,
-            event_time_precision="date" if article.published_at else "unknown",
+            event_time=event_time_val,
+            event_time_precision=event_time_prec,
             event_time_disagreement=False,
         )
         db.add(new_event)
