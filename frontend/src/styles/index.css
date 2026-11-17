@@ -79,13 +79,13 @@
    theme with the header button (data-theme on <html>, see ThemeToggle) */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
-    --color-bg-app: #f4f1ea;
-    --color-bg-surface: #fbfaf6;
-    --color-bg-surface-elevated: #f1ede4;
-    --color-bg-surface-hover: #e8e3d8;
+    --color-bg-app: #e9e2cf;
+    --color-bg-surface: #f2ecdc;
+    --color-bg-surface-elevated: #e7dfca;
+    --color-bg-surface-hover: #ddd3bb;
 
-    --color-border: #e2dccf;
-    --color-border-subtle: #cfc7b7;
+    --color-border: #d5cab0;
+    --color-border-subtle: #c0b498;
     --color-border-focus: #a8231b;
 
     --color-primary: #a8231b;
@@ -104,7 +104,7 @@
 
     --color-text-primary: #1b1a17;
     --color-text-secondary: #4a463f;
-    --color-text-muted: #6b665c;
+    --color-text-muted: #5e594f;
 
     --color-danger: #a8231b;
     --color-text-primary-tint: #8c1c15;
@@ -113,10 +113,10 @@
     --color-text-warning-tint: #6e4800;
     --color-text-info-tint: #234a6d;
     --color-text-accent-tint: #6b5414;
-    --surface-tint-rgb: 232, 227, 216;
-    --surface-deep-rgb: 241, 237, 228;
-    --app-bg-rgb: 244, 241, 234;
-    --surface-rgb: 251, 250, 246;
+    --surface-tint-rgb: 221, 211, 187;
+    --surface-deep-rgb: 231, 223, 202;
+    --app-bg-rgb: 233, 226, 207;
+    --surface-rgb: 242, 236, 220;
     --grain-opacity: 0.06;
     --color-on-primary: #ffffff;
     --primary-rgb: 168, 35, 27;
@@ -139,13 +139,13 @@
 }
 
 :root[data-theme='light'] {
-  --color-bg-app: #f4f1ea;
-  --color-bg-surface: #fbfaf6;
-  --color-bg-surface-elevated: #f1ede4;
-  --color-bg-surface-hover: #e8e3d8;
+  --color-bg-app: #e9e2cf;
+  --color-bg-surface: #f2ecdc;
+  --color-bg-surface-elevated: #e7dfca;
+  --color-bg-surface-hover: #ddd3bb;
 
-  --color-border: #e2dccf;
-  --color-border-subtle: #cfc7b7;
+  --color-border: #d5cab0;
+  --color-border-subtle: #c0b498;
   --color-border-focus: #a8231b;
 
   --color-primary: #a8231b;
@@ -164,7 +164,7 @@
 
   --color-text-primary: #1b1a17;
   --color-text-secondary: #4a463f;
-  --color-text-muted: #6b665c;
+  --color-text-muted: #5e594f;
 
   --color-danger: #a8231b;
   --color-text-primary-tint: #8c1c15;
@@ -173,10 +173,10 @@
   --color-text-warning-tint: #6e4800;
   --color-text-info-tint: #234a6d;
   --color-text-accent-tint: #6b5414;
-  --surface-tint-rgb: 232, 227, 216;
-  --surface-deep-rgb: 241, 237, 228;
-  --app-bg-rgb: 244, 241, 234;
-  --surface-rgb: 251, 250, 246;
+  --surface-tint-rgb: 221, 211, 187;
+  --surface-deep-rgb: 231, 223, 202;
+  --app-bg-rgb: 233, 226, 207;
+  --surface-rgb: 242, 236, 220;
   --grain-opacity: 0.06;
   --color-on-primary: #ffffff;
   --primary-rgb: 168, 35, 27;
