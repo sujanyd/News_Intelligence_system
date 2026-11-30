@@ -62,6 +62,17 @@ class Settings(BaseSettings):
     QDRANT_TIMEOUT_SECONDS: float = 10.0
     QDRANT_PREFER_GRPC: bool = False
 
+    # Security & Authentication Configuration
+    JWT_SECRET_KEY: str = "supersecret-jwt-key-for-development-change-in-production-12345"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    EMAIL_VERIFY_TOKEN_EXPIRE_HOURS: int = 24
+    PASSWORD_RESET_TOKEN_EXPIRE_HOURS: int = 2
+    FRONTEND_URL: str = "http://localhost:5173"
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+
     # Configuration for pydantic-settings
     model_config = SettingsConfigDict(
         env_file=".env",

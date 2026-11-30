@@ -41,6 +41,30 @@ from app.models.comparison_political_signal import ComparisonPoliticalSignal
 from app.models.ai_detection_result import AIDetectionResult
 from app.models.report import Report
 
+# Multi-User, Security & Workspace Models (22-31)
+from app.models.user import (
+    User,
+    UserRole,
+    AccountStatus,
+    UserSession,
+    EmailVerificationToken,
+    PasswordResetToken,
+)
+from app.models.workspace import (
+    UserPreferences,
+    UserBookmark,
+    UserCollection,
+    CollectionArticle,
+    UserNote,
+    UserFeedback,
+)
+from app.models.admin import (
+    AdminAuditLog,
+    SystemSetting,
+    IngestionJobRun,
+    AIUsageLog,
+)
+
 __all__ = [
     "Base",
     # Core
@@ -70,4 +94,22 @@ __all__ = [
     # AI Detection & Reporting
     "AIDetectionResult",
     "Report",
+    # User, Security & Workspace
+    "User",
+    "UserRole",
+    "AccountStatus",
+    "UserSession",
+    "EmailVerificationToken",
+    "PasswordResetToken",
+    "UserPreferences",
+    "UserBookmark",
+    "UserCollection",
+    "CollectionArticle",
+    "UserNote",
+    "UserFeedback",
+    # Admin & Operations
+    "AdminAuditLog",
+    "SystemSetting",
+    "IngestionJobRun",
+    "AIUsageLog",
 ]
