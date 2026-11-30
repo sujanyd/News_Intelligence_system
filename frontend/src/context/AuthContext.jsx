@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { getApiEndpoint } from '../api/config'
 
 const AuthContext = createContext(null)
 
@@ -28,14 +29,15 @@ export function AuthProvider({ children }) {
   }, [])
 
   const login = useCallback(async (email, password) => {
-    const res = await fetch('/api/v1/auth/login', {
+    const endpoint = getApiEndpoint('/v1/auth/login')
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     })
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}))
-      throw new Error(errorData.detail || 'Login failed')
+      throw new Error(errorData.detail || 'Login failed. Please verify your credentials.')
     }
     const data = await res.json()
     setUser(data.user)
@@ -53,7 +55,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const register = useCallback(async (email, password, displayName) => {
-    const res = await fetch('/api/v1/auth/register', {
+    const endpoint = getApiEndpoint('/v1/auth/register')
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, display_name: displayName }),
@@ -69,7 +72,8 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     if (refreshToken) {
       try {
-        await fetch('/api/v1/auth/logout', {
+        const endpoint = getApiEndpoint('/v1/auth/logout')
+        await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refreshToken }),
@@ -86,11 +90,12 @@ export function AuthProvider({ children }) {
 
   const authFetch = useCallback(
     async (url, options = {}) => {
+      const fullUrl = url.startsWith('http') ? url : getApiEndpoint(url.replace(/^\/?api/, ''))
       const headers = { ...options.headers }
       if (token) {
         headers['Authorization'] = `Bearer ${token}`
       }
-      return fetch(url, { ...options, headers })
+      return fetch(fullUrl, { ...options, headers })
     },
     [token]
   )

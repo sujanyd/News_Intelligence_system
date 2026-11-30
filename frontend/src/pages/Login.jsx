@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import PageHeader from '../components/PageHeader'
 import Card from '../components/Card'
 import FormField from '../components/FormField'
 import AlertMessage from '../components/AlertMessage'
@@ -30,60 +31,68 @@ export function Login({ onNavigate }) {
   }
 
   return (
-    <div style={{ maxWidth: '440px', margin: '3rem auto', padding: '0 1rem' }}>
-      <Card
+    <div className="page-login">
+      <PageHeader
         title="Sign In"
-        subtitle="Access Parallax Intelligence & Research Workspace"
-      >
-        {error && (
-          <div style={{ marginBottom: '1.25rem' }}>
-            <AlertMessage type="error" title="Sign In Error:" message={error} />
-          </div>
-        )}
+        description="Authenticate to access your saved bookmarks, personal research collections, and administrative controls."
+      />
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          <FormField
-            id="login-email"
-            label="Email Address"
-            type="email"
-            required
-            value={email}
-            onChange={setEmail}
-            placeholder="analyst@parallax.news"
-          />
+      <div style={{ maxWidth: '640px', margin: '0 auto' }}>
+        <Card
+          title="Analyst Credentials"
+          subtitle="Enter your email and password"
+        >
+          {error && (
+            <div style={{ marginBottom: '1.25rem' }}>
+              <AlertMessage type="error" title="Sign In Error:" message={error} />
+            </div>
+          )}
 
-          <FormField
-            id="login-password"
-            label="Password"
-            type="password"
-            required
-            value={password}
-            onChange={setPassword}
-            placeholder="••••••••"
-          />
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <FormField
+              id="login-email"
+              label="Email Address"
+              type="email"
+              required
+              value={email}
+              onChange={setEmail}
+              placeholder="e.g. admin@parallax.news"
+            />
 
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={loading}
-            style={{ width: '100%', marginTop: '0.5rem', justifyContent: 'center' }}
-          >
-            {loading ? 'Authenticating…' : 'Sign In'}
-          </button>
-        </form>
+            <FormField
+              id="login-password"
+              label="Password"
+              type="password"
+              required
+              value={password}
+              onChange={setPassword}
+              placeholder="••••••••"
+            />
 
-        <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)', textAlign: 'center', fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
-          <span>Need an analyst account? </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onNavigate('register')}
-            style={{ display: 'inline', padding: '0.2rem 0.4rem', color: 'var(--color-primary)' }}
-          >
-            Create an Account
-          </button>
-        </div>
-      </Card>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)' }}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={loading}
+              >
+                {loading ? 'Authenticating…' : 'Sign In'}
+              </button>
+
+              <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
+                <span>Need an account? </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onNavigate('register')}
+                  style={{ marginLeft: '0.5rem' }}
+                >
+                  Create Account
+                </button>
+              </div>
+            </div>
+          </form>
+        </Card>
+      </div>
     </div>
   )
 }
