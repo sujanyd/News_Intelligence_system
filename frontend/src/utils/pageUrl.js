@@ -1,5 +1,16 @@
 // The pages the app has (the first one is the start page)
-export const PAGE_NAMES = ['dashboard', 'articles', 'stories', 'sources', 'comparisons', 'reports']
+export const PAGE_NAMES = [
+  'dashboard',
+  'articles',
+  'stories',
+  'sources',
+  'comparisons',
+  'reports',
+  'workspace',
+  'admin',
+  'login',
+  'register',
+]
 
 /**
  * The URL hash for a page, so the browser's Back / Forward buttons and

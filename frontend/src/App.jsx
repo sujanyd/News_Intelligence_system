@@ -8,6 +8,11 @@ import Sources from './pages/Sources'
 import Stories from './pages/Stories'
 import Comparisons from './pages/Comparisons'
 import Reports from './pages/Reports'
+import UserWorkspace from './pages/UserWorkspace'
+import AdminPortal from './pages/AdminPortal'
+import Login from './pages/Login'
+import Register from './pages/Register'
+import { AuthProvider } from './context/AuthContext'
 import CommandPalette from './components/CommandPalette'
 import ErrorBoundary from './components/ErrorBoundary'
 import { NavigationContext } from './navigation'
@@ -86,49 +91,60 @@ export function App() {
         return <Comparisons key={page.visit} initialComparisonId={page.params?.comparisonId} />
       case 'reports':
         return <Reports key={page.visit} initialReportId={page.params?.reportId} />
+      case 'workspace':
+        return <UserWorkspace onNavigate={setActiveTab} />
+      case 'admin':
+        return <AdminPortal onNavigate={setActiveTab} />
+      case 'login':
+        return <Login onNavigate={setActiveTab} />
+      case 'register':
+        return <Register onNavigate={setActiveTab} />
       default:
         return <Dashboard onNavigate={setActiveTab} />
     }
   }
 
   return (
-    <NavigationContext.Provider value={navigate}>
-      <div className="app-layout">
-        {/* Sidebar Navigation */}
-        <Sidebar
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          isMobileOpen={isMobileSidebarOpen}
-          onCloseMobile={() => setIsMobileSidebarOpen(false)}
-        />
-
-        {/* Main Content Column */}
-        <div className="app-main-wrapper">
-          <Header
+    <AuthProvider>
+      <NavigationContext.Provider value={navigate}>
+        <div className="app-layout">
+          {/* Sidebar Navigation */}
+          <Sidebar
             activeTab={activeTab}
-            onToggleMobileMenu={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-            onOpenPalette={openPalette}
+            onSelectTab={setActiveTab}
+            isMobileOpen={isMobileSidebarOpen}
+            onCloseMobile={() => setIsMobileSidebarOpen(false)}
           />
 
-          <main className="main-content" id="main-content-area" ref={mainRef}>
-            {/* key: each page (and each visit) fades in on its own */}
-            <div key={`${activeTab}-${page.visit}`} className="page-enter">
-              <ErrorBoundary onGoHome={() => navigate('dashboard')}>
-                {renderActivePage()}
-              </ErrorBoundary>
-            </div>
-          </main>
+          {/* Main Content Column */}
+          <div className="app-main-wrapper">
+            <Header
+              activeTab={activeTab}
+              onToggleMobileMenu={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
+              onOpenPalette={openPalette}
+              onNavigate={setActiveTab}
+            />
 
-          <Footer />
+            <main className="main-content" id="main-content-area" ref={mainRef}>
+              {/* key: each page (and each visit) fades in on its own */}
+              <div key={`${activeTab}-${page.visit}`} className="page-enter">
+                <ErrorBoundary onGoHome={() => navigate('dashboard')}>
+                  {renderActivePage()}
+                </ErrorBoundary>
+              </div>
+            </main>
+
+            <Footer />
+          </div>
         </div>
-      </div>
-      <CommandPalette
-        isOpen={isPaletteOpen}
-        onOpen={openPalette}
-        onClose={closePalette}
-        onNavigate={navigate}
-      />
-    </NavigationContext.Provider>
+        <CommandPalette
+          isOpen={isPaletteOpen}
+          onOpen={openPalette}
+          onClose={closePalette}
+          onNavigate={navigate}
+        />
+      </NavigationContext.Provider>
+    </AuthProvider>
   )
 }
 
