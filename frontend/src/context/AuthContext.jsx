@@ -29,7 +29,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const login = useCallback(async (email, password) => {
-    const endpoint = getApiEndpoint('/v1/auth/login')
+    const endpoint = getApiEndpoint('/api/v1/auth/login')
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -55,7 +55,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const register = useCallback(async (email, password, displayName) => {
-    const endpoint = getApiEndpoint('/v1/auth/register')
+    const endpoint = getApiEndpoint('/api/v1/auth/register')
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -72,7 +72,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     if (refreshToken) {
       try {
-        const endpoint = getApiEndpoint('/v1/auth/logout')
+        const endpoint = getApiEndpoint('/api/v1/auth/logout')
         await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -90,7 +90,9 @@ export function AuthProvider({ children }) {
 
   const authFetch = useCallback(
     async (url, options = {}) => {
-      const fullUrl = url.startsWith('http') ? url : getApiEndpoint(url.replace(/^\/?api/, ''))
+      const fullUrl = url.startsWith('http')
+        ? url
+        : getApiEndpoint(url.startsWith('/api') ? url : `/api/v1${url.startsWith('/') ? url : `/${url}`}`)
       const headers = { ...options.headers }
       if (token) {
         headers['Authorization'] = `Bearer ${token}`

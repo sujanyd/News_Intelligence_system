@@ -37,62 +37,60 @@ export function Login({ onNavigate }) {
         description="Authenticate to access your saved bookmarks, personal research collections, and administrative controls."
       />
 
-      <div style={{ maxWidth: '640px', margin: '0 auto' }}>
-        <Card
-          title="Analyst Credentials"
-          subtitle="Enter your email and password"
-        >
-          {error && (
-            <div style={{ marginBottom: '1.25rem' }}>
-              <AlertMessage type="error" title="Sign In Error:" message={error} />
-            </div>
-          )}
+      <Card
+        title="Analyst Credentials"
+        subtitle="Enter your email and password to access the platform"
+      >
+        {error && (
+          <div style={{ marginBottom: '1.25rem' }}>
+            <AlertMessage type="error" title="Sign In Error:" message={error} />
+          </div>
+        )}
 
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <FormField
-              id="login-email"
-              label="Email Address"
-              type="email"
-              required
-              value={email}
-              onChange={setEmail}
-              placeholder="e.g. admin@parallax.news"
-            />
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '720px' }}>
+          <FormField
+            id="login-email"
+            label="Email Address"
+            type="email"
+            required
+            value={email}
+            onChange={setEmail}
+            placeholder="e.g. admin@parallax.news"
+          />
 
-            <FormField
-              id="login-password"
-              label="Password"
-              type="password"
-              required
-              value={password}
-              onChange={setPassword}
-              placeholder="••••••••"
-            />
+          <FormField
+            id="login-password"
+            label="Password"
+            type="password"
+            required
+            value={password}
+            onChange={setPassword}
+            placeholder="••••••••"
+          />
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)' }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={loading}
+            >
+              {loading ? 'Authenticating…' : 'Sign In'}
+            </button>
+
+            <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
+              <span>Need an account? </span>
               <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={loading}
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onNavigate('register')}
+                style={{ marginLeft: '0.5rem' }}
               >
-                {loading ? 'Authenticating…' : 'Sign In'}
+                Create Account
               </button>
-
-              <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
-                <span>Need an account? </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => onNavigate('register')}
-                  style={{ marginLeft: '0.5rem' }}
-                >
-                  Create Account
-                </button>
-              </div>
             </div>
-          </form>
-        </Card>
-      </div>
+          </div>
+        </form>
+      </Card>
     </div>
   )
 }
