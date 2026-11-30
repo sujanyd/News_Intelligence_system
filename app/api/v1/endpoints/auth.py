@@ -19,6 +19,7 @@ from app.schemas.auth import (
     PasswordResetConfirmRequest,
     ChangePasswordRequest,
     UserPublicResponse,
+    GoogleLoginRequest,
 )
 from app.core.security import verify_password, hash_password
 
@@ -51,6 +52,50 @@ def login(req: UserLoginRequest, request: Request, db: Session = Depends(get_db)
     client_ip = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
     return AuthService.authenticate_user(db, req, ip_address=client_ip, user_agent=user_agent)
+
+
+@router.post("/google", response_model=TokenResponse)
+def google_auth(req: GoogleLoginRequest, request: Request, db: Session = Depends(get_db)):
+    """
+    Authenticate or auto-register via Google OAuth / Sign-in.
+    Tracks user details, Google ID, email verification, and session in the database.
+    """
+    email = req.email
+    display_name = req.display_name or "Google User"
+    google_id = req.google_id
+    avatar_url = req.avatar_url
+
+    # If an ID Token credential is provided, decode or verify it
+    if req.credential:
+        try:
+            import jwt
+            # Decode token payload without secret to extract user claims if using Google One-Tap/Identity Services
+            unverified_claims = jwt.decode(req.credential, options={"verify_signature": False})
+            email = unverified_claims.get("email", email)
+            display_name = unverified_claims.get("name", display_name)
+            google_id = unverified_claims.get("sub", google_id)
+            avatar_url = unverified_claims.get("picture", avatar_url)
+        except Exception:
+            pass
+
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Google profile must provide a valid email address.",
+        )
+
+    client_ip = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
+
+    return AuthService.authenticate_google_user(
+        db,
+        email=str(email),
+        display_name=str(display_name),
+        google_id=str(google_id) if google_id else None,
+        avatar_url=str(avatar_url) if avatar_url else None,
+        ip_address=client_ip,
+        user_agent=user_agent,
+    )
 
 
 @router.post("/refresh", response_model=TokenResponse)

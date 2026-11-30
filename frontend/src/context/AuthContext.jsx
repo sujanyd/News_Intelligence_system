@@ -69,6 +69,32 @@ export function AuthProvider({ children }) {
     return login(email, password)
   }, [login])
 
+  const loginWithGoogle = useCallback(async (googleData) => {
+    const endpoint = getApiEndpoint('/api/v1/auth/google')
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(googleData),
+    })
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}))
+      throw new Error(errorData.detail || 'Google authentication failed')
+    }
+    const data = await res.json()
+    setUser(data.user)
+    setToken(data.access_token)
+    setRefreshToken(data.refresh_token)
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        user: data.user,
+        token: data.access_token,
+        refreshToken: data.refresh_token,
+      })
+    )
+    return data.user
+  }, [])
+
   const logout = useCallback(async () => {
     if (refreshToken) {
       try {
@@ -111,6 +137,7 @@ export function AuthProvider({ children }) {
     isAuthenticated: !!user,
     login,
     register,
+    loginWithGoogle,
     logout,
     authFetch,
   }

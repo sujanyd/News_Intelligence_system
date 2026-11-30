@@ -32,6 +32,8 @@ class UserPublicResponse(BaseModel):
     role: str
     account_status: str
     is_verified: bool
+    auth_provider: str = "local"
+    avatar_url: Optional[str] = None
     created_at: datetime
     last_login_at: Optional[datetime] = None
 
@@ -67,6 +69,15 @@ class ChangePasswordRequest(BaseModel):
     """Payload for an authenticated user to change their password."""
     current_password: str
     new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class GoogleLoginRequest(BaseModel):
+    """Payload containing Google ID token from frontend sign-in or authorization code."""
+    credential: Optional[str] = Field(None, description="Google OAuth ID Token (JWT)")
+    email: Optional[EmailStr] = None
+    display_name: Optional[str] = None
+    google_id: Optional[str] = None
+    avatar_url: Optional[str] = None
 
 
 class UserSessionResponse(BaseModel):

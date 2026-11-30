@@ -145,6 +145,8 @@ class AuthService:
                 role=user.role.value if hasattr(user.role, "value") else str(user.role),
                 account_status=user.account_status.value if hasattr(user.account_status, "value") else str(user.account_status),
                 is_verified=user.email_verified_at is not None,
+                auth_provider=user.auth_provider,
+                avatar_url=user.avatar_url,
                 created_at=user.created_at,
                 last_login_at=user.last_login_at,
             ),
@@ -219,6 +221,8 @@ class AuthService:
                 role=user.role.value if hasattr(user.role, "value") else str(user.role),
                 account_status=user.account_status.value if hasattr(user.account_status, "value") else str(user.account_status),
                 is_verified=user.email_verified_at is not None,
+                auth_provider=user.auth_provider,
+                avatar_url=user.avatar_url,
                 created_at=user.created_at,
                 last_login_at=user.last_login_at,
             ),
@@ -337,3 +341,117 @@ class AuthService:
         AuthService.revoke_all_user_sessions(db, user.id)
         db.commit()
         return True
+
+    @staticmethod
+    def authenticate_google_user(
+        db: Session,
+        email: str,
+        display_name: str,
+        google_id: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+        ip_address: Optional[str] = None,
+        user_agent: Optional[str] = None,
+    ) -> TokenResponse:
+        """
+        Authenticate or automatically register a user via Google Sign-In.
+        Stores and tracks Google OAuth credentials and metadata in the database.
+        """
+        clean_email = email.lower().strip()
+        now = datetime.now(timezone.utc)
+
+        # Check if user already exists
+        user = db.execute(
+            select(User).where(func.lower(User.email) == clean_email)
+        ).scalar_one_or_none()
+
+        if user:
+            # Update Google metadata if linking or re-logging in
+            if not user.provider_user_id and google_id:
+                user.provider_user_id = google_id
+            if avatar_url:
+                user.avatar_url = avatar_url
+            if not user.email_verified_at:
+                user.email_verified_at = now
+            user.last_login_at = now
+        else:
+            # Auto-register new Google user with USER role
+            random_pw = generate_secure_token(32)
+            user = User(
+                email=clean_email,
+                password_hash=hash_password(random_pw),
+                display_name=display_name.strip() if display_name else clean_email.split("@")[0],
+                role=UserRole.USER,
+                account_status=AccountStatus.ACTIVE,
+                email_verified_at=now,
+                last_login_at=now,
+                auth_provider="google",
+                provider_user_id=google_id,
+                avatar_url=avatar_url,
+            )
+            db.add(user)
+            db.flush()
+
+            # Create default preferences
+            pref = UserPreferences(
+                user_id=user.id,
+                theme="system",
+                preferred_language="en",
+                timezone="UTC",
+                personalization_enabled=True,
+                email_notifications=True,
+            )
+            db.add(pref)
+
+        if user.account_status == AccountStatus.SUSPENDED:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account has been suspended. Please contact administration.",
+            )
+
+        # Create refresh session
+        raw_refresh_token = generate_secure_token(48)
+        hashed_refresh = hash_token(raw_refresh_token)
+        refresh_expires = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+
+        session = UserSession(
+            user_id=user.id,
+            refresh_token_hash=hashed_refresh,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            expires_at=refresh_expires,
+            last_used_at=now,
+            revoked_at=None,
+        )
+        db.add(session)
+        db.commit()
+        db.refresh(user)
+
+        # Create short-lived JWT access token
+        access_token = create_access_token(
+            subject=str(user.id),
+            role=user.role.value if hasattr(user.role, "value") else str(user.role),
+            extra_claims={
+                "email": user.email,
+                "name": user.display_name,
+                "provider": "google",
+            },
+        )
+
+        return TokenResponse(
+            access_token=access_token,
+            token_type="bearer",
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            refresh_token=raw_refresh_token,
+            user=UserPublicResponse(
+                id=user.id,
+                email=user.email,
+                display_name=user.display_name,
+                role=user.role.value if hasattr(user.role, "value") else str(user.role),
+                account_status=user.account_status.value if hasattr(user.account_status, "value") else str(user.account_status),
+                is_verified=user.email_verified_at is not None,
+                auth_provider=user.auth_provider,
+                avatar_url=user.avatar_url,
+                created_at=user.created_at,
+                last_login_at=user.last_login_at,
+            ),
+        )

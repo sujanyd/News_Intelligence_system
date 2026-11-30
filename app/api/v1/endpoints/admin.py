@@ -133,6 +133,8 @@ def list_users(
             role=u.role.value if hasattr(u.role, "value") else str(u.role),
             account_status=u.account_status.value if hasattr(u.account_status, "value") else str(u.account_status),
             is_verified=u.email_verified_at is not None,
+            auth_provider=u.auth_provider,
+            avatar_url=u.avatar_url,
             mfa_enabled=u.mfa_enabled,
             created_at=u.created_at,
             updated_at=u.updated_at,

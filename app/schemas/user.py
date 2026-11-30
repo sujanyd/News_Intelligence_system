@@ -48,6 +48,8 @@ class UserAdminResponse(BaseModel):
     role: str
     account_status: str
     is_verified: bool
+    auth_provider: str = "local"
+    avatar_url: Optional[str] = None
     mfa_enabled: bool
     created_at: datetime
     updated_at: datetime

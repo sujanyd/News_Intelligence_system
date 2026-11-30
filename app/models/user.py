@@ -66,6 +66,11 @@ class User(Base):
     email_verified_at = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     
+    # OAuth Provider Integration
+    auth_provider = Column(String(50), default="local", nullable=False, server_default="local")
+    provider_user_id = Column(String(255), nullable=True, index=True)
+    avatar_url = Column(String(512), nullable=True)
+
     # Multi-Factor Authentication
     mfa_enabled = Column(Boolean, default=False, nullable=False, server_default="false")
     mfa_secret = Column(String(255), nullable=True)

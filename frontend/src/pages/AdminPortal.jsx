@@ -158,6 +158,15 @@ export function AdminPortal({ onNavigate }) {
       ),
     },
     {
+      key: 'provider',
+      label: 'Auth Method',
+      render: (u) => (
+        <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', fontWeight: 600, color: u.auth_provider === 'google' ? 'var(--color-primary)' : 'var(--color-text-secondary)' }}>
+          {u.auth_provider === 'google' ? 'Google OAuth' : 'Email/Password'}
+        </span>
+      ),
+    },
+    {
       key: 'status',
       label: 'Account Status',
       render: (u) => (

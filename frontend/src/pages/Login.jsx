@@ -3,6 +3,7 @@ import PageHeader from '../components/PageHeader'
 import Card from '../components/Card'
 import FormField from '../components/FormField'
 import AlertMessage from '../components/AlertMessage'
+import GoogleSignInButton from '../components/GoogleSignInButton'
 import { useAuth } from '../context/AuthContext'
 
 export function Login({ onNavigate }) {
@@ -39,13 +40,31 @@ export function Login({ onNavigate }) {
 
       <Card
         title="Analyst Credentials"
-        subtitle="Enter your email and password to access the platform"
+        subtitle="Sign in with your Google account or email credentials"
       >
         {error && (
           <div style={{ marginBottom: '1.25rem' }}>
             <AlertMessage type="error" title="Sign In Error:" message={error} />
           </div>
         )}
+
+        <div style={{ maxWidth: '720px', marginBottom: '1.25rem' }}>
+          <GoogleSignInButton
+            text="Sign in with Google"
+            onSuccess={(user) => {
+              if (user.role === 'ADMIN') onNavigate('admin')
+              else onNavigate('workspace')
+            }}
+          />
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '0.5rem 0 1.25rem', maxWidth: '720px' }}>
+          <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--color-border)' }} />
+          <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-muted)' }}>
+            or continue with email
+          </span>
+          <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--color-border)' }} />
+        </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '720px' }}>
           <FormField
