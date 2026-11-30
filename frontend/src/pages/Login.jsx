@@ -1,4 +1,7 @@
 import React, { useState } from 'react'
+import Card from '../components/Card'
+import FormField from '../components/FormField'
+import AlertMessage from '../components/AlertMessage'
 import { useAuth } from '../context/AuthContext'
 
 export function Login({ onNavigate }) {
@@ -27,65 +30,60 @@ export function Login({ onNavigate }) {
   }
 
   return (
-    <div className="auth-container max-w-md mx-auto my-12 p-8 bg-paper border border-stone-300 shadow-newspaper">
-      <div className="border-b-2 border-stone-800 pb-4 mb-6 text-center">
-        <h1 className="font-serif text-3xl font-bold tracking-tight text-stone-900">Sign In</h1>
-        <p className="font-sans text-xs uppercase tracking-widest text-stone-600 mt-1">Parallax Intelligence Access</p>
-      </div>
+    <div style={{ maxWidth: '440px', margin: '3rem auto', padding: '0 1rem' }}>
+      <Card
+        title="Sign In"
+        subtitle="Access Parallax Intelligence & Research Workspace"
+      >
+        {error && (
+          <div style={{ marginBottom: '1.25rem' }}>
+            <AlertMessage type="error" title="Sign In Error:" message={error} />
+          </div>
+        )}
 
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-300 text-red-700 text-sm font-sans">
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-4 font-sans text-sm">
-        <div>
-          <label className="block text-xs uppercase tracking-wider text-stone-700 font-semibold mb-1">
-            Email Address
-          </label>
-          <input
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <FormField
+            id="login-email"
+            label="Email Address"
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-3 py-2 bg-stone-50 border border-stone-300 focus:outline-none focus:border-stone-800"
+            onChange={setEmail}
             placeholder="analyst@parallax.news"
           />
-        </div>
 
-        <div>
-          <label className="block text-xs uppercase tracking-wider text-stone-700 font-semibold mb-1">
-            Password
-          </label>
-          <input
+          <FormField
+            id="login-password"
+            label="Password"
             type="password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-3 py-2 bg-stone-50 border border-stone-300 focus:outline-none focus:border-stone-800"
+            onChange={setPassword}
             placeholder="••••••••"
           />
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={loading}
+            style={{ width: '100%', marginTop: '0.5rem', justifyContent: 'center' }}
+          >
+            {loading ? 'Authenticating…' : 'Sign In'}
+          </button>
+        </form>
+
+        <div style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)', textAlign: 'center', fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
+          <span>Need an analyst account? </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onNavigate('register')}
+            style={{ display: 'inline', padding: '0.2rem 0.4rem', color: 'var(--color-primary)' }}
+          >
+            Create an Account
+          </button>
         </div>
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full py-2.5 bg-stone-900 hover:bg-stone-800 text-stone-100 font-serif font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
-        >
-          {loading ? 'Authenticating...' : 'Sign In'}
-        </button>
-      </form>
-
-      <div className="mt-6 pt-4 border-t border-stone-200 text-center font-sans text-xs text-stone-600">
-        <span>Need an analyst account? </span>
-        <button
-          onClick={() => onNavigate('register')}
-          className="text-stone-900 font-bold hover:underline"
-        >
-          Register
-        </button>
-      </div>
+      </Card>
     </div>
   )
 }

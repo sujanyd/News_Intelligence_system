@@ -1,4 +1,11 @@
 import React, { useState, useEffect } from 'react'
+import PageHeader from '../components/PageHeader'
+import Card from '../components/Card'
+import StatusBadge from '../components/StatusBadge'
+import EmptyState from '../components/EmptyState'
+import LoadingState from '../components/LoadingState'
+import AlertMessage from '../components/AlertMessage'
+import FormField from '../components/FormField'
 import { useAuth } from '../context/AuthContext'
 
 export function UserWorkspace({ onNavigate }) {
@@ -73,7 +80,7 @@ export function UserWorkspace({ onNavigate }) {
       if (res.ok) {
         setNewCollectionName('')
         loadCollections()
-        setStatusMsg('Collection created successfully.')
+        setStatusMsg('Collection folder created successfully.')
       }
     } catch (e) {
       console.error(e)
@@ -95,7 +102,7 @@ export function UserWorkspace({ onNavigate }) {
       if (res.ok) {
         setNewFeedbackMessage('')
         loadFeedback()
-        setStatusMsg('Report submitted to editorial/engineering triage.')
+        setStatusMsg('Feedback report submitted to editorial triage.')
       }
     } catch (e) {
       console.error(e)
@@ -113,102 +120,116 @@ export function UserWorkspace({ onNavigate }) {
 
   if (!isAuthenticated) {
     return (
-      <div className="max-w-xl mx-auto my-12 p-8 bg-paper border border-stone-300 text-center font-sans">
-        <h2 className="font-serif text-2xl font-bold mb-2">Authentication Required</h2>
-        <p className="text-stone-600 mb-6">Please log in to access your personal research workspace.</p>
-        <button
-          onClick={() => onNavigate('login')}
-          className="px-6 py-2 bg-stone-900 text-stone-100 font-serif font-bold uppercase tracking-wider"
-        >
-          Sign In
-        </button>
+      <div style={{ maxWidth: '480px', margin: '3rem auto' }}>
+        <Card title="Workspace Locked" subtitle="Authentication required">
+          <p style={{ color: 'var(--color-text-secondary)', marginBottom: '1.25rem' }}>
+            Please sign in to access your saved bookmarks, personal research collections, and notes.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onNavigate('login')}
+          >
+            Sign In
+          </button>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div className="workspace-container max-w-5xl mx-auto py-6 px-4">
-      {/* Workspace Header */}
-      <div className="border-b-2 border-stone-800 pb-4 mb-6 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
-        <div>
-          <span className="font-sans text-xs uppercase tracking-widest text-stone-500">Personal Analyst Workspace</span>
-          <h1 className="font-serif text-3xl font-bold text-stone-900">{user?.display_name || 'My Research'}</h1>
-          <p className="font-sans text-xs text-stone-600 mt-1">{user?.email} • Role: {user?.role}</p>
-        </div>
-
-        {/* Sub-navigation tabs */}
-        <div className="flex border border-stone-300 bg-stone-100 p-1 font-sans text-xs font-semibold">
-          <button
-            onClick={() => setActiveSubTab('bookmarks')}
-            className={`px-4 py-1.5 transition-colors ${
-              activeSubTab === 'bookmarks' ? 'bg-stone-900 text-stone-100' : 'text-stone-700 hover:text-stone-900'
-            }`}
-          >
-            Bookmarks ({bookmarks.length})
-          </button>
-          <button
-            onClick={() => setActiveSubTab('collections')}
-            className={`px-4 py-1.5 transition-colors ${
-              activeSubTab === 'collections' ? 'bg-stone-900 text-stone-100' : 'text-stone-700 hover:text-stone-900'
-            }`}
-          >
-            Collections ({collections.length})
-          </button>
-          <button
-            onClick={() => setActiveSubTab('feedback')}
-            className={`px-4 py-1.5 transition-colors ${
-              activeSubTab === 'feedback' ? 'bg-stone-900 text-stone-100' : 'text-stone-700 hover:text-stone-900'
-            }`}
-          >
-            Feedback & Reports
-          </button>
-        </div>
-      </div>
+    <div className="workspace-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <PageHeader
+        title="Personal Research Workspace"
+        description={`Logged in as ${user?.display_name || user?.email} (${user?.role})`}
+        badge={<StatusBadge variant="success">Active Session</StatusBadge>}
+        action={
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className={`btn ${activeSubTab === 'bookmarks' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setActiveSubTab('bookmarks')}
+            >
+              Saved Bookmarks ({bookmarks.length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${activeSubTab === 'collections' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setActiveSubTab('collections')}
+            >
+              Research Folders ({collections.length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${activeSubTab === 'feedback' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setActiveSubTab('feedback')}
+            >
+              Discrepancy Reports
+            </button>
+          </div>
+        }
+      />
 
       {statusMsg && (
-        <div className="mb-4 p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 font-sans text-xs">
-          {statusMsg}
-        </div>
+        <AlertMessage type="success" message={statusMsg} />
       )}
 
+      {loading && <LoadingState message="Loading your personal workspace…" />}
+
       {/* Bookmarks Tab */}
-      {activeSubTab === 'bookmarks' && (
-        <div className="space-y-4">
-          {loading ? (
-            <p className="font-sans text-stone-500 py-8 text-center">Loading saved bookmarks...</p>
-          ) : bookmarks.length === 0 ? (
-            <div className="p-8 bg-paper border border-dashed border-stone-300 text-center font-sans">
-              <p className="text-stone-600">No bookmarked articles yet.</p>
-              <button
-                onClick={() => onNavigate('articles')}
-                className="mt-3 text-xs uppercase font-bold text-stone-900 underline tracking-wider"
-              >
-                Browse Articles
-              </button>
-            </div>
+      {activeSubTab === 'bookmarks' && !loading && (
+        <Card title="Saved Bookmarks" subtitle="Articles pinned for fast reference and analysis">
+          {bookmarks.length === 0 ? (
+            <EmptyState
+              title="No Bookmarks Saved"
+              message="You haven't bookmarked any articles yet. Browse articles and pin them for research."
+              action={
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => onNavigate('articles')}
+                >
+                  Explore Articles
+                </button>
+              }
+            />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
               {bookmarks.map((bm) => (
-                <div key={bm.id} className="p-4 bg-paper border border-stone-300 flex flex-col justify-between">
+                <div
+                  key={bm.id}
+                  style={{
+                    padding: '1.25rem',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'rgba(var(--surface-tint-rgb), 0.2)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                  }}
+                >
                   <div>
-                    <div className="flex justify-between items-start text-xs text-stone-500 font-sans mb-1">
-                      <span>{bm.article_publisher || 'Unknown Publisher'}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>
+                      <span>{bm.article_publisher || 'Publisher'}</span>
                       <span>{new Date(bm.created_at).toLocaleDateString()}</span>
                     </div>
-                    <h3 className="font-serif font-bold text-stone-900 text-base leading-snug mb-2">
+                    <h3 style={{ fontSize: '1rem', fontWeight: 'bold', color: 'var(--color-text-primary)', marginBottom: '0.5rem' }}>
                       {bm.article_title || `Article #${bm.article_id}`}
                     </h3>
                   </div>
-                  <div className="flex justify-between items-center pt-3 border-t border-stone-200 mt-2 text-xs font-sans">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--color-border)' }}>
                     <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
                       onClick={() => onNavigate('articles', { articleId: bm.article_id })}
-                      className="text-stone-900 font-bold hover:underline"
                     >
                       View Intelligence →
                     </button>
                     <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
                       onClick={() => handleRemoveBookmark(bm.article_id)}
-                      className="text-red-600 hover:text-red-800"
+                      style={{ color: 'var(--color-danger)' }}
                     >
                       Remove
                     </button>
@@ -217,126 +238,136 @@ export function UserWorkspace({ onNavigate }) {
               ))}
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Collections Tab */}
-      {activeSubTab === 'collections' && (
-        <div className="space-y-6">
-          <form onSubmit={handleCreateCollection} className="p-4 bg-stone-100 border border-stone-300 flex gap-3">
+      {activeSubTab === 'collections' && !loading && (
+        <Card title="Thematic Research Folders" subtitle="Group articles into multi-source comparison binders">
+          <form onSubmit={handleCreateCollection} style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}>
             <input
               type="text"
-              required
+              className="form-input"
               placeholder="New Collection Name (e.g., Geopolitical Defense 2026)"
               value={newCollectionName}
               onChange={(e) => setNewCollectionName(e.target.value)}
-              className="flex-1 px-3 py-1.5 bg-paper border border-stone-300 font-sans text-xs focus:outline-none"
+              style={{ flex: 1 }}
+              required
             />
-            <button
-              type="submit"
-              className="px-4 py-1.5 bg-stone-900 text-stone-100 font-serif text-xs font-bold uppercase tracking-wider"
-            >
+            <button type="submit" className="btn btn-primary">
               Create Folder
             </button>
           </form>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {collections.map((col) => (
-              <div key={col.id} className="p-4 bg-paper border border-stone-300 shadow-sm">
-                <span className="font-sans text-[10px] uppercase tracking-widest text-stone-500">
-                  {col.article_count} Articles
-                </span>
-                <h3 className="font-serif font-bold text-lg text-stone-900 mt-1 mb-2">{col.name}</h3>
-                <p className="font-sans text-xs text-stone-600 line-clamp-2 mb-4">
-                  {col.description || 'No description provided.'}
-                </p>
-                <div className="text-xs font-sans text-stone-500 border-t border-stone-200 pt-2">
-                  Created {new Date(col.created_at).toLocaleDateString()}
+          {collections.length === 0 ? (
+            <EmptyState
+              title="No Research Folders"
+              message="Create a collection above to group articles across multiple publishers."
+            />
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+              {collections.map((col) => (
+                <div
+                  key={col.id}
+                  style={{
+                    padding: '1.25rem',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'rgba(var(--surface-tint-rgb), 0.2)',
+                  }}
+                >
+                  <StatusBadge variant="info">{col.article_count} Articles</StatusBadge>
+                  <h3 style={{ fontSize: '1.125rem', fontWeight: 'bold', color: 'var(--color-text-primary)', margin: '0.5rem 0' }}>
+                    {col.name}
+                  </h3>
+                  <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)', marginBottom: '0.75rem' }}>
+                    {col.description || 'No description provided.'}
+                  </p>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                    Created {new Date(col.created_at).toLocaleDateString()}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+        </Card>
       )}
 
       {/* Feedback Tab */}
-      {activeSubTab === 'feedback' && (
-        <div className="space-y-6">
-          <form onSubmit={handleSubmitFeedback} className="p-6 bg-paper border border-stone-300 space-y-4">
-            <h3 className="font-serif font-bold text-lg text-stone-900 border-b border-stone-200 pb-2">
-              Submit Intelligence Feedback or Discrepancy
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs uppercase font-sans font-semibold text-stone-700 mb-1">
-                  Category
-                </label>
-                <select
-                  value={feedbackCategory}
-                  onChange={(e) => setFeedbackCategory(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-stone-50 border border-stone-300 font-sans text-xs"
-                >
-                  <option value="inaccurate_analysis">Inaccurate Framing / Leaning</option>
-                  <option value="incorrect_grouping">Incorrect Event Grouping</option>
-                  <option value="duplicate_bug">Duplicate Article Missed</option>
-                  <option value="general">General Suggestion / Bug</option>
-                </select>
-              </div>
+      {activeSubTab === 'feedback' && !loading && (
+        <Card title="Submit Discrepancy or Feedback" subtitle="Notify editors of inaccurate framing, missed duplicates, or bugs">
+          <form onSubmit={handleSubmitFeedback} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '600px' }}>
+            <div>
+              <label htmlFor="fb-cat" className="form-label">
+                Feedback Category
+              </label>
+              <select
+                id="fb-cat"
+                className="form-input"
+                value={feedbackCategory}
+                onChange={(e) => setFeedbackCategory(e.target.value)}
+              >
+                <option value="inaccurate_analysis">Inaccurate Tone / Framing Analysis</option>
+                <option value="incorrect_grouping">Incorrect Event Grouping</option>
+                <option value="duplicate_bug">Missed Duplicate Article</option>
+                <option value="general">General Suggestion or Bug</option>
+              </select>
             </div>
 
             <div>
-              <label className="block text-xs uppercase font-sans font-semibold text-stone-700 mb-1">
-                Details & Evidence
+              <label htmlFor="fb-msg" className="form-label">
+                Explanation & Evidence
               </label>
               <textarea
+                id="fb-msg"
+                className="form-input"
+                rows={4}
                 required
-                rows={3}
                 value={newFeedbackMessage}
                 onChange={(e) => setNewFeedbackMessage(e.target.value)}
-                placeholder="Describe the discrepancy, affected article or event..."
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-300 font-sans text-xs focus:outline-none"
+                placeholder="Describe the discrepancy, affected article URL, or suggested correction…"
               />
             </div>
 
-            <button
-              type="submit"
-              className="px-6 py-2 bg-stone-900 text-stone-100 font-serif text-xs font-bold uppercase tracking-wider"
-            >
+            <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }}>
               Submit Report
             </button>
           </form>
 
-          <div className="space-y-3">
-            <h4 className="font-serif font-bold text-stone-900 text-sm uppercase tracking-wider">
-              Previous Submissions
-            </h4>
-            {feedbackList.map((fb) => (
-              <div key={fb.id} className="p-4 bg-paper border border-stone-300 font-sans text-xs">
-                <div className="flex justify-between items-center mb-1">
-                  <span className="font-bold uppercase tracking-wider text-stone-800">
-                    {fb.category.replace('_', ' ')}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 text-[10px] uppercase font-bold ${
-                      fb.status === 'resolved'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
+          {feedbackList.length > 0 && (
+            <div style={{ marginTop: '2rem', borderTop: '1px solid var(--color-border)', paddingTop: '1.5rem' }}>
+              <h3 style={{ fontSize: '1rem', fontWeight: 'bold', marginBottom: '1rem' }}>Your Submitted Reports</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {feedbackList.map((fb) => (
+                  <div
+                    key={fb.id}
+                    style={{
+                      padding: '1rem',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'rgba(var(--surface-tint-rgb), 0.15)',
+                    }}
                   >
-                    {fb.status}
-                  </span>
-                </div>
-                <p className="text-stone-700 mt-1">{fb.message}</p>
-                {fb.resolution_notes && (
-                  <div className="mt-2 p-2 bg-stone-100 border-l-2 border-stone-800 text-stone-800 text-[11px]">
-                    <strong>Admin Resolution:</strong> {fb.resolution_notes}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ textTransform: 'capitalize' }}>{fb.category.replace('_', ' ')}</strong>
+                      <StatusBadge variant={fb.status === 'resolved' ? 'success' : 'warning'}>
+                        {fb.status}
+                      </StatusBadge>
+                    </div>
+                    <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', margin: '0.5rem 0' }}>
+                      {fb.message}
+                    </p>
+                    {fb.resolution_notes && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--color-success)', marginTop: '0.25rem' }}>
+                        <strong>Editorial Note:</strong> {fb.resolution_notes}
+                      </div>
+                    )}
                   </div>
-                )}
+                ))}
               </div>
-            ))}
-          </div>
-        </div>
+            </div>
+          )}
+        </Card>
       )}
     </div>
   )
