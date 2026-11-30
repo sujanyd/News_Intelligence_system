@@ -35,7 +35,12 @@ def get_current_user_optional(
     if not user_id:
         return None
 
-    user = db.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
+    try:
+        user_id_int = int(user_id)
+    except (ValueError, TypeError):
+        return None
+
+    user = db.execute(select(User).where(User.id == user_id_int)).scalar_one_or_none()
     if not user or user.account_status == AccountStatus.SUSPENDED:
         return None
 
@@ -73,7 +78,16 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = db.execute(select(User).where(User.id == user_id)).scalar_one_or_none()
+    try:
+        user_id_int = int(user_id)
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid user ID format in token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = db.execute(select(User).where(User.id == user_id_int)).scalar_one_or_none()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
