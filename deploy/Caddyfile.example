@@ -1,0 +1,21 @@
+# Parallax Automatic HTTPS Reverse Proxy (Caddy 2)
+# Provides automatic free Let's Encrypt TLS certificates, HTTP->HTTPS redirects,
+# and Strict-Transport-Security headers in front of docker-compose.prod.yml.
+#
+# Replace `staging.parallax.yourdomain.com` with your actual DNS A-record domain.
+
+staging.parallax.yourdomain.com {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+        -Server
+    }
+
+    # Forward traffic to frontend Nginx container (which proxies /api and /health to FastAPI)
+    reverse_proxy 127.0.0.1:8080
+}

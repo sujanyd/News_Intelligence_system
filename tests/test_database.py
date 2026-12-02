@@ -220,7 +220,9 @@ def test_postgresql_live_connection_and_core_models():
         with engine.connect():
             pass
     except OperationalError as err:
-        pytest.skip(f"PostgreSQL server not reachable at {settings.DATABASE_URL}: {err}")
+        from sqlalchemy.engine import make_url
+        safe_url = make_url(settings.DATABASE_URL).render_as_string(hide_password=True)
+        pytest.skip(f"PostgreSQL server not reachable at {safe_url}: {err}")
 
     session_factory = sessionmaker(bind=engine)
     session = session_factory()

@@ -75,6 +75,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-True}
     networks:
       - parallax_internal
 
@@ -83,7 +84,7 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        VITE_API_BASE_URL: ${VITE_PUBLIC_API_URL:-}
+        VITE_API_BASE_URL: ${VITE_PUBLIC_API_URL:-${FRONTEND_URL}}
         VITE_API_PREFIX: /api
         VITE_USE_MOCK_DATA: "false"
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}

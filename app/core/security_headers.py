@@ -62,19 +62,23 @@ class RuntimeMetrics:
 
 runtime_metrics = RuntimeMetrics()
 
-# Content Security Policy compatible with Google Identity Services when enabled
-_CSP_HEADER = (
-    "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; "
-    "font-src 'self' https://fonts.gstatic.com data:; "
-    "img-src 'self' data: https:; "
-    "frame-src 'self' https://accounts.google.com/gsi/; "
-    "connect-src 'self' https://accounts.google.com/gsi/ http://localhost:8000 http://127.0.0.1:8000; "
-    "frame-ancestors 'none'; "
-    "base-uri 'self'; "
-    "form-action 'self'"
-)
+def _build_csp_header() -> str:
+    """Build Content Security Policy compatible with Google GSI without leaking localhost in production."""
+    connect_sources = ["'self'", "https://accounts.google.com/gsi/"]
+    if not settings.is_production:
+        connect_sources.extend(["http://localhost:8000", "http://127.0.0.1:8000"])
+    return (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data: https:; "
+        "frame-src 'self' https://accounts.google.com/gsi/; "
+        f"connect-src {' '.join(connect_sources)}; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
 
 
 async def security_and_observability_middleware(request: Request, call_next):
@@ -93,7 +97,7 @@ async def security_and_observability_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    response.headers["Content-Security-Policy"] = _CSP_HEADER
+    response.headers["Content-Security-Policy"] = _build_csp_header()
 
     if settings.is_production or request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

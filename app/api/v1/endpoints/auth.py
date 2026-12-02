@@ -24,6 +24,11 @@ from app.db.session import get_db
 from app.api.deps import get_current_user
 from app.models.user import User, UserSession
 from app.services.auth_service import AuthService, _to_public_user
+from app.services.email_service import (
+    EmailDeliveryError,
+    send_password_reset_email,
+    send_verification_email,
+)
 from app.schemas.auth import (
     UserRegisterRequest,
     UserLoginRequest,
@@ -113,8 +118,14 @@ def get_auth_config():
 
 @router.post("/register", response_model=UserPublicResponse, status_code=status.HTTP_201_CREATED)
 def register(req: UserRegisterRequest, db: Session = Depends(get_db)):
-    """Public self-registration. Always registers with role USER."""
+    """Public self-registration. Always registers with role USER. Dispatches verification email if SMTP is configured."""
     user = AuthService.register_user(db, req)
+    if settings.email_provider_configured:
+        raw_token = AuthService.create_email_verification_token(db, user)
+        try:
+            send_verification_email(user.email, user.display_name, raw_token)
+        except EmailDeliveryError:
+            pass
     return _to_public_user(user)
 
 
@@ -314,19 +325,23 @@ def change_password(
 def forgot_password(req: PasswordResetRequest, db: Session = Depends(get_db)):
     """
     Initiate password reset with anti-enumeration response.
-    Never exposes raw reset tokens in API responses.
+    Never exposes raw reset tokens in API responses and never simulates email delivery.
     """
     if not settings.email_provider_configured:
-        # Still create token internally only when email delivery is configured;
-        # honestly indicate delivery is unavailable without enumerating users.
         return {
             "message": "If an account exists with this email, password reset instructions have been queued.",
             "email_delivery_status": "blocked_unconfigured",
         }
-    AuthService.create_password_reset_token(db, req.email)
+    raw_token = AuthService.create_password_reset_token(db, req.email)
+    delivery_status = "sent"
+    if raw_token:
+        try:
+            send_password_reset_email(req.email, raw_token)
+        except EmailDeliveryError:
+            delivery_status = "delivery_failed"
     return {
         "message": "If an account exists with this email, password reset instructions have been sent.",
-        "email_delivery_status": "queued",
+        "email_delivery_status": delivery_status,
     }
 
 
@@ -357,7 +372,14 @@ def resend_verification(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Email delivery provider is not configured. Configure SMTP settings to enable verification emails.",
         )
-    AuthService.create_email_verification_token(db, current_user)
+    raw_token = AuthService.create_email_verification_token(db, current_user)
+    try:
+        send_verification_email(current_user.email, current_user.display_name, raw_token)
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to deliver verification email via SMTP: {exc}",
+        )
     return {"message": "Verification instructions have been sent."}
 
 

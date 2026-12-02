@@ -662,3 +662,46 @@ class TestAppSecurityAndProductionGuards:
         assert "QDRANT_URL" in msg
         assert "CORS_ORIGINS" in msg
         assert "DATABASE_URL" in msg
+
+    def test_production_csp_excludes_localhost_and_smtp_email_dispatch(
+        self, strict_client: TestClient, db_session: Session, monkeypatch
+    ):
+        from app.core.security_headers import _build_csp_header
+        from app.services.email_service import (
+            EmailDeliveryNotConfiguredError,
+            send_password_reset_email,
+            send_verification_email,
+        )
+
+        # 1. Production CSP must never contain localhost or 127.0.0.1
+        monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+        prod_csp = _build_csp_header()
+        assert "localhost" not in prod_csp
+        assert "127.0.0.1" not in prod_csp
+        assert "https://accounts.google.com/gsi/" in prod_csp
+
+        # 2. Unconfigured SMTP must raise honestly (never simulate success)
+        monkeypatch.setattr(settings, "SMTP_HOST", "")
+        monkeypatch.setattr(settings, "SMTP_FROM_EMAIL", "")
+        with pytest.raises(EmailDeliveryNotConfiguredError):
+            send_verification_email("user@example.com", "User", "tok1234567890")
+
+        # 3. Configured SMTP invokes real STARTTLS + login + send_message
+        monkeypatch.setattr(settings, "SMTP_HOST", "smtp-relay.example.com")
+        monkeypatch.setattr(settings, "SMTP_PORT", 587)
+        monkeypatch.setattr(settings, "SMTP_USER", "apikey")
+        monkeypatch.setattr(settings, "SMTP_PASSWORD", "test-smtp-pass")
+        monkeypatch.setattr(settings, "SMTP_FROM_EMAIL", "no-reply@parallax.example.com")
+        monkeypatch.setattr(settings, "FRONTEND_URL", "https://staging.parallax.example.com")
+
+        with patch("app.services.email_service.smtplib.SMTP") as mock_smtp_cls:
+            smtp_inst = mock_smtp_cls.return_value.__enter__.return_value
+            send_verification_email("alice@example.com", "Alice", "verify_tok_12345")
+            send_password_reset_email("alice@example.com", "reset_tok_12345")
+            assert smtp_inst.starttls.call_count == 2
+            assert smtp_inst.login.call_count == 2
+            assert smtp_inst.send_message.call_count == 2
+            sent_verify_msg = smtp_inst.send_message.call_args_list[0][0][0]
+            sent_reset_msg = smtp_inst.send_message.call_args_list[1][0][0]
+            assert "https://staging.parallax.example.com/#/verify-email?token=verify_tok_12345" in sent_verify_msg.get_content()
+            assert "https://staging.parallax.example.com/#/reset-password?token=reset_tok_12345" in sent_reset_msg.get_content()

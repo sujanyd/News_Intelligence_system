@@ -58,6 +58,8 @@ yarn-debug.log*
 node_modules/
 frontend/dist/
 frontend/dist-ssr/
+frontend/test-results/
+frontend/playwright-report/
 *.local
 frontend/.env.local
 frontend/.env.*.local

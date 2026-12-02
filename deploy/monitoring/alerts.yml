@@ -1,0 +1,59 @@
+# Parallax Monitoring & Alerting Rules Reference
+# Compatible with UptimeRobot / BetterStack HTTP monitors + Prometheus/Alertmanager webhooks.
+# Configure alert destinations (email / Slack / Discord / Telegram webhook) manually in your monitoring account.
+
+http_monitors:
+  - name: "Parallax Backend Liveness"
+    url: "https://<YOUR_STAGING_OR_PROD_DOMAIN>/health/live"
+    method: GET
+    interval_seconds: 60
+    expected_status: 200
+    expected_body_contains: '"alive"'
+    alert_after_consecutive_failures: 2
+    severity: critical
+
+  - name: "Parallax Readiness (PostgreSQL + Qdrant)"
+    url: "https://<YOUR_STAGING_OR_PROD_DOMAIN>/health/ready"
+    method: GET
+    interval_seconds: 60
+    expected_status: 200
+    expected_body_contains: '"ready"'
+    alert_after_consecutive_failures: 2
+    severity: critical
+
+  - name: "Parallax Public Frontend"
+    url: "https://<YOUR_STAGING_OR_PROD_DOMAIN>/"
+    method: GET
+    interval_seconds: 120
+    expected_status: 200
+    expected_body_contains: "Parallax"
+    alert_after_consecutive_failures: 2
+    severity: high
+
+admin_diagnostics_thresholds:
+  endpoint: "GET /api/v1/admin/diagnostics (requires ADMIN Bearer JWT)"
+  checks:
+    - metric: "database_ok"
+      condition: "== false"
+      severity: critical
+      action: "Page on-call; inspect PostgreSQL container & pool metrics."
+    - metric: "qdrant_ok"
+      condition: "== false"
+      severity: critical
+      action: "Inspect Qdrant container health, disk space, and QDRANT_API_KEY."
+    - metric: "scheduler.is_running"
+      condition: "== false (when RSS_SCHEDULER_ENABLED=True)"
+      severity: high
+      action: "Inspect backend scheduler logs and PostgreSQL advisory lock."
+    - metric: "metrics.error_5xx / max(metrics.total_requests, 1)"
+      condition: "> 0.01 (1%)"
+      severity: high
+      action: "Inspect structured request_id logs and Sentry exception feed."
+    - metric: "metrics.p95_latency_ms"
+      condition: "> 500"
+      severity: warning
+      action: "Review DB slow queries and worker concurrency."
+    - metric: "ai_usage.requests_today / ai_usage.daily_global_quota"
+      condition: ">= 0.80"
+      severity: warning
+      action: "Review AI usage logs for runaway clients or adjust daily quota."

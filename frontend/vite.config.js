@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    exclude: ['node_modules/**', 'e2e/**'],
     // One jsdom per worker instead of one per test file (faster; each file
     // still runs in its own context)
     pool: 'vmThreads',

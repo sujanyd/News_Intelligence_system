@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = ""
+    SMTP_USE_TLS: bool = True
+    SMTP_TIMEOUT_SECONDS: int = 10
 
     # Rate Limiting & AI Cost Protection
     RATE_LIMIT_ENABLED: bool = True
