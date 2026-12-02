@@ -11,7 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.deps import get_current_user_optional
+from app.core.config import settings
+from app.core.rate_limit import check_and_log_ai_usage
 from app.models.article_embedding import ArticleEmbedding
+from app.models.user import User
 from app.schemas.embedding import (
     EmbeddingGenerateRequest,
     EmbeddingGenerateSummaryResponse,
@@ -39,6 +43,7 @@ router = APIRouter()
 def generate_embeddings(
     request: EmbeddingGenerateRequest = EmbeddingGenerateRequest(),
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ) -> EmbeddingGenerateSummaryResponse:
     """
     Trigger embedding generation for eligible articles.
@@ -49,6 +54,15 @@ def generate_embeddings(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid embedding_type '{request.embedding_type}'. Must be 'headline', 'body', or 'all'.",
         )
+
+    check_and_log_ai_usage(
+        db=db,
+        operation_type="embedding_generation",
+        provider=settings.EMBEDDING_PROVIDER,
+        model=settings.EMBEDDING_MODEL_NAME,
+        user_id=current_user.id if current_user else None,
+        estimated_cost=0.0 if settings.EMBEDDING_PROVIDER in ("sentence-transformers", "mock") else 0.0005,
+    )
 
     summary = run_article_embedding_generation(
         db=db,

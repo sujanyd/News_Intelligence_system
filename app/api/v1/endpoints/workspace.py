@@ -2,15 +2,20 @@
 User Workspace Endpoints: Preferences, Bookmarks, Collections, Notes, Feedback.
 """
 
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select, func, and_
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.security import verify_password
 from app.db.session import get_db
 from app.api.deps import get_current_user
-from app.models.user import User
+from app.models.user import User, UserRole, AccountStatus
 from app.models.article import Article
+from app.services.auth_service import AuthService
 from app.models.workspace import (
     UserPreferences,
     UserBookmark,
@@ -322,6 +327,42 @@ def get_collection_detail(
     )
 
 
+@router.put("/collections/{collection_id}", response_model=CollectionResponse)
+def update_collection(
+    collection_id: int,
+    req: CollectionUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Rename or update a research collection belonging to the current user."""
+    c = db.execute(
+        select(UserCollection).where(
+            UserCollection.id == collection_id,
+            UserCollection.user_id == current_user.id,
+        )
+    ).scalar_one_or_none()
+    if not c:
+        raise HTTPException(status_code=404, detail="Collection not found.")
+    if req.name is not None:
+        c.name = req.name.strip()
+    if req.description is not None:
+        c.description = req.description.strip()
+    db.commit()
+    db.refresh(c)
+    count = db.execute(
+        select(func.count(CollectionArticle.id)).where(CollectionArticle.collection_id == c.id)
+    ).scalar() or 0
+    return CollectionResponse(
+        id=c.id,
+        user_id=c.user_id,
+        name=c.name,
+        description=c.description,
+        created_at=c.created_at,
+        updated_at=c.updated_at,
+        article_count=count,
+    )
+
+
 @router.delete("/collections/{collection_id}", status_code=status.HTTP_200_OK)
 def delete_collection(
     collection_id: int,
@@ -412,6 +453,19 @@ def remove_article_from_collection(
 # ==============================================================================
 # Notes
 # ==============================================================================
+
+@router.get("/notes", response_model=List[NoteResponse])
+def get_all_my_notes(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List all private notes belonging strictly to the authenticated user."""
+    return db.execute(
+        select(UserNote)
+        .where(UserNote.user_id == current_user.id)
+        .order_by(UserNote.created_at.desc())
+    ).scalars().all()
+
 
 @router.get("/notes/article/{article_id}", response_model=List[NoteResponse])
 def get_article_notes(
@@ -527,3 +581,158 @@ def get_my_feedback(
         select(UserFeedback).where(UserFeedback.user_id == current_user.id).order_by(UserFeedback.created_at.desc())
     ).scalars().all()
     return items
+
+
+# ==============================================================================
+# Personal Data Export & Account Deletion (Privacy Rights)
+# ==============================================================================
+
+class AccountDeleteRequest(BaseModel):
+    password: Optional[str] = Field(None, min_length=1, max_length=128)
+    confirm_text: str = Field(..., description="Must equal 'DELETE'")
+
+
+@router.get("/export", status_code=status.HTTP_200_OK)
+def export_my_data(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Export all personal data belonging strictly to the authenticated user.
+    Never exposes password hashes, MFA secrets, or other users' resources.
+    """
+    pref = db.execute(
+        select(UserPreferences).where(UserPreferences.user_id == current_user.id)
+    ).scalar_one_or_none()
+    bookmarks = db.execute(
+        select(UserBookmark, Article)
+        .outerjoin(Article, UserBookmark.article_id == Article.id)
+        .where(UserBookmark.user_id == current_user.id)
+        .order_by(UserBookmark.created_at.desc())
+    ).all()
+    collections = db.execute(
+        select(UserCollection).where(UserCollection.user_id == current_user.id)
+    ).scalars().all()
+    notes = db.execute(
+        select(UserNote).where(UserNote.user_id == current_user.id)
+    ).scalars().all()
+    feedback = db.execute(
+        select(UserFeedback).where(UserFeedback.user_id == current_user.id)
+    ).scalars().all()
+
+    exported_collections = []
+    for c in collections:
+        c_articles = db.execute(
+            select(CollectionArticle.article_id, CollectionArticle.added_at).where(
+                CollectionArticle.collection_id == c.id
+            )
+        ).all()
+        exported_collections.append({
+            "id": c.id,
+            "name": c.name,
+            "description": c.description,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+            "articles": [
+                {"article_id": aid, "added_at": added.isoformat() if added else None}
+                for aid, added in c_articles
+            ],
+        })
+
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "profile": {
+            "id": current_user.id,
+            "email": current_user.email,
+            "display_name": current_user.display_name,
+            "role": current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
+            "account_status": current_user.account_status.value if hasattr(current_user.account_status, "value") else str(current_user.account_status),
+            "auth_provider": current_user.auth_provider,
+            "mfa_enabled": bool(current_user.mfa_enabled),
+            "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
+            "last_login_at": current_user.last_login_at.isoformat() if current_user.last_login_at else None,
+        },
+        "preferences": {
+            "theme": pref.theme,
+            "preferred_language": pref.preferred_language,
+            "timezone": pref.timezone,
+            "personalization_enabled": pref.personalization_enabled,
+            "email_notifications": pref.email_notifications,
+        } if pref else None,
+        "bookmarks": [
+            {
+                "id": bm.id,
+                "article_id": bm.article_id,
+                "article_title": art.title if art else None,
+                "article_url": art.url if art else None,
+                "created_at": bm.created_at.isoformat() if bm.created_at else None,
+            }
+            for bm, art in bookmarks
+        ],
+        "collections": exported_collections,
+        "notes": [
+            {
+                "id": n.id,
+                "article_id": n.article_id,
+                "note": n.note,
+                "created_at": n.created_at.isoformat() if n.created_at else None,
+            }
+            for n in notes
+        ],
+        "feedback": [
+            {
+                "id": f.id,
+                "category": f.category,
+                "message": f.message,
+                "status": f.status,
+                "created_at": f.created_at.isoformat() if f.created_at else None,
+            }
+            for f in feedback
+        ],
+    }
+
+
+@router.delete("/account", status_code=status.HTTP_200_OK)
+def delete_my_account(
+    req: AccountDeleteRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Permanently delete the authenticated user's own account and private workspace data.
+    Requires explicit 'DELETE' confirmation and password check for local accounts.
+    Blocks deletion if the user is the last active administrator.
+    """
+    if req.confirm_text.strip() != "DELETE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Confirmation text must be exactly 'DELETE'.",
+        )
+
+    if (current_user.auth_provider or "local") == "local":
+        if not req.password or not verify_password(req.password, current_user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password verification failed.",
+            )
+
+    if current_user.role == UserRole.ADMIN or str(current_user.role) == "ADMIN":
+        other_admins = db.execute(
+            select(func.count(User.id)).where(
+                User.role == UserRole.ADMIN,
+                User.account_status == AccountStatus.ACTIVE,
+                User.id != current_user.id,
+            )
+        ).scalar() or 0
+        if other_admins == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot delete the last active administrator account.",
+            )
+
+    AuthService.revoke_all_user_sessions(db, current_user.id)
+    db.delete(current_user)
+    db.commit()
+    response.delete_cookie(key=settings.REFRESH_COOKIE_NAME, path="/")
+    response.delete_cookie(key=settings.CSRF_COOKIE_NAME, path="/")
+    return {"message": "Account and personal workspace data deleted successfully."}

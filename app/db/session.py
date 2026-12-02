@@ -1,8 +1,8 @@
 """
 Database session management.
 
-Configures the SQLAlchemy engine and sessionmaker for PostgreSQL.
-Provides a reusable database dependency generator for FastAPI routes.
+Configures the SQLAlchemy engine and sessionmaker for PostgreSQL with
+production-ready connection pooling and health-ping checks.
 """
 
 from typing import Generator
@@ -16,13 +16,15 @@ if settings.DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
 else:
     engine_kwargs["pool_pre_ping"] = True
+    engine_kwargs["pool_size"] = settings.DB_POOL_SIZE
+    engine_kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
+    engine_kwargs["pool_timeout"] = settings.DB_POOL_TIMEOUT_SECONDS
+    engine_kwargs["pool_recycle"] = settings.DB_POOL_RECYCLE_SECONDS
 
-# Create SQLAlchemy engine
-# SQLAlchemy does not establish a network connection until a query is executed,
-# which allows the application to start up safely even before the DB is provisioned.
+# Create SQLAlchemy engine (never echo raw SQL in production)
 engine = create_engine(
     settings.DATABASE_URL,
-    echo=settings.DEBUG,
+    echo=bool(settings.DEBUG and not settings.is_production),
     **engine_kwargs,
 )
 

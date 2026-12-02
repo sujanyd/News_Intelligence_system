@@ -11,7 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func
 
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops
+from app.core.ssrf import SSRFError, validate_safe_external_url
 from app.models.news_source import NewsSource
+from app.models.user import User
 from app.schemas.news_source import NewsSourceCreate, NewsSourceResponse
 
 router = APIRouter()
@@ -78,10 +81,18 @@ def get_source(
 def create_source(
     source_in: NewsSourceCreate,
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ) -> NewsSource:
     """
-    Create a new news source. Checks for duplicates and enforces uniqueness.
+    Create a new news source (Admin only). Validates URL against SSRF and enforces uniqueness.
     """
+    try:
+        validate_safe_external_url(str(source_in.base_url), resolve_dns=False)
+    except SSRFError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unsafe source URL rejected: {exc}",
+        )
     # Check for existing source with same name (case-insensitive)
     existing_source = (
         db.query(NewsSource)

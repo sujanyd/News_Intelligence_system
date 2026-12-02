@@ -9,7 +9,9 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops
 from app.core.config import DEFAULT_RSS_FEEDS
+from app.models.user import User
 from app.schemas.ingestion import (
     FeedConfigSchema,
     IngestionRunRequest,
@@ -35,6 +37,7 @@ router = APIRouter()
 def run_ingestion(
     request: IngestionRunRequest = IngestionRunRequest(),
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ) -> IngestionSummaryResponse:
     """
     Triggers the RSS ingestion pipeline.
@@ -85,7 +88,9 @@ def get_scheduler_status():
     summary="Trigger an immediate background RSS run",
     description="Asynchronously triggers a single scheduler execution run.",
 )
-async def trigger_scheduler_run():
+async def trigger_scheduler_run(
+    _admin: User = Depends(require_admin_for_ops),
+):
     """
     Manually triggers one background cycle through the scheduler.
     """

@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings, DEFAULT_RSS_FEEDS
+from app.core.ssrf import SSRFError, validate_safe_external_url
+from app.models.admin import IngestionJobRun
 from app.models.news_source import NewsSource
 from app.models.article import Article
 from app.schemas.ingestion import FeedResultDetail, IngestionSummaryResponse
@@ -271,6 +273,14 @@ def fetch_and_parse_feed(
             raise ValueError(f"Failed to parse feed data: {bozo_exc}")
         return feed
 
+    # SSRF Protection: reject unsafe/private/metadata destinations before network I/O
+    try:
+        validate_safe_external_url(feed_url, resolve_dns=True)
+    except SSRFError as exc:
+        err = ValueError(f"Blocked unsafe feed URL ({feed_url}): {exc}")
+        setattr(err, "retries_attempted", 0)
+        raise err from exc
+
     effective_timeout = timeout or settings.RSS_FEED_TIMEOUT_SECONDS
     effective_max_retries = (
         max_retries if max_retries is not None else settings.RSS_MAX_RETRIES
@@ -303,6 +313,16 @@ def fetch_and_parse_feed(
                 follow_redirects=True,
             )
 
+            # Validate final redirect target against SSRF if available
+            final_url = getattr(response, "url", None)
+            if final_url and isinstance(str(final_url), str) and str(final_url).startswith(("http://", "https://")):
+                try:
+                    validate_safe_external_url(str(final_url), resolve_dns=False)
+                except SSRFError as exc:
+                    err = ValueError(f"Blocked unsafe redirect target ({final_url}): {exc}")
+                    setattr(err, "retries_attempted", retries_attempted)
+                    raise err from exc
+
             # Check status code for permanent client errors
             status_code = response.status_code
             if status_code in PERMANENT_HTTP_STATUS_CODES:
@@ -314,8 +334,17 @@ def fetch_and_parse_feed(
 
             response.raise_for_status()
 
+            # Enforce response size cap to prevent memory exhaustion
+            raw_content = response.content or b""
+            if len(raw_content) > settings.MAX_RSS_RESPONSE_BYTES:
+                err = ValueError(
+                    f"Feed response exceeds maximum allowed size ({settings.MAX_RSS_RESPONSE_BYTES} bytes)."
+                )
+                setattr(err, "retries_attempted", retries_attempted)
+                raise err
+
             # Successfully received HTTP response, parse XML
-            feed = feedparser.parse(response.content)
+            feed = feedparser.parse(raw_content)
 
             # Check if XML is malformed
             if feed.bozo == 1 and not feed.entries and not feed.feed.get("title"):
@@ -575,6 +604,21 @@ def ingest_single_feed(
                 if content_hash:
                     seen_hashes_in_run.add(content_hash)
 
+        # Persist IngestionJobRun telemetry record alongside committed articles
+        try:
+            job_run = IngestionJobRun(
+                source_id=source.id,
+                job_status="completed",
+                started_at=datetime.now(timezone.utc),
+                completed_at=datetime.now(timezone.utc),
+                articles_collected=articles_inserted,
+                duplicates_skipped=articles_skipped_duplicate,
+                error_summary=None,
+            )
+            db.add(job_run)
+        except Exception:
+            pass
+
         # Commit all successfully inserted articles for this feed
         db.commit()
 
@@ -592,6 +636,22 @@ def ingest_single_feed(
         db.rollback()
         retries_attempted = getattr(exc, "retries_attempted", retries_count)
         logger.error("Error ingesting feed %s (after %d retries): %s", feed_url, retries_attempted, exc)
+        # Record failed IngestionJobRun safely in its own transaction
+        try:
+            now_err = datetime.now(timezone.utc)
+            failed_job = IngestionJobRun(
+                source_id=None,
+                job_status="failed",
+                started_at=now_err,
+                completed_at=now_err,
+                articles_collected=0,
+                duplicates_skipped=0,
+                error_summary=f"{source_name}: {str(exc)[:400]}",
+            )
+            db.add(failed_job)
+            db.commit()
+        except Exception:
+            db.rollback()
         return FeedResultDetail(
             source_name=source_name,
             feed_url=feed_url,

@@ -13,11 +13,16 @@ from datetime import datetime, timezone
 import logging
 from typing import Any, Dict, Optional
 
+from sqlalchemy import text
+
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.services.rss_ingestion import run_rss_ingestion
 
 logger = logging.getLogger(__name__)
+
+# Deterministic 64-bit PostgreSQL advisory lock key for distributed RSS scheduler coordination
+_PG_SCHEDULER_ADVISORY_LOCK_KEY = 7842190341256789
 
 
 class RSSBackgroundScheduler:
@@ -159,11 +164,45 @@ class RSSBackgroundScheduler:
     def _execute_sync_ingestion(self):
         """
         Worker method running inside asyncio.to_thread with its own DB session.
+        Acquires a PostgreSQL advisory lock when connected to Postgres so multiple
+        backend instances cannot run duplicate scheduled ingestion cycles concurrently.
         """
         db = SessionLocal()
+        lock_acquired = False
+        is_postgres = False
         try:
+            dialect = db.bind.dialect.name if db.bind is not None else ""
+            is_postgres = dialect.startswith("postgresql")
+            if is_postgres:
+                lock_acquired = bool(
+                    db.execute(
+                        text("SELECT pg_try_advisory_lock(:key)"),
+                        {"key": _PG_SCHEDULER_ADVISORY_LOCK_KEY},
+                    ).scalar()
+                )
+                if not lock_acquired:
+                    logger.info("Another instance holds the RSS scheduler advisory lock; skipping cycle.")
+                    from app.schemas.ingestion import IngestionSummaryResponse
+                    return IngestionSummaryResponse(
+                        feeds_attempted=0,
+                        feeds_successful=0,
+                        articles_inserted=0,
+                        articles_skipped_duplicate=0,
+                        feed_errors=0,
+                        feed_retries=0,
+                        details=[],
+                    )
             return run_rss_ingestion(db=db)
         finally:
+            if is_postgres and lock_acquired:
+                try:
+                    db.execute(
+                        text("SELECT pg_advisory_unlock(:key)"),
+                        {"key": _PG_SCHEDULER_ADVISORY_LOCK_KEY},
+                    )
+                    db.commit()
+                except Exception:
+                    pass
             db.close()
 
     async def _run_loop(self) -> None:

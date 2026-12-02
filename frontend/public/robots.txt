@@ -1,0 +1,14 @@
+# Parallax News Intelligence System — robots.txt
+# NOTE: robots.txt is an indexing directive only, never a security control.
+# All private/admin routes are strictly enforced via backend JWT + RBAC.
+
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /redoc
+Disallow: /openapi.json
+Disallow: /#/admin
+Disallow: /#/workspace
+Disallow: /#/login
+Disallow: /#/register

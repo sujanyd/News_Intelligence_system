@@ -5,7 +5,16 @@
   <meta charset="UTF-8" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Compare how different publishers cover the same news: tone, framing, political signals and evidence." />
+  <meta name="description" content="Parallax compares how different news publishers cover the same story: tone, framing, political presentation signals, and source-grounded evidence." />
+  <meta name="theme-color" content="#1b1a17" />
+  <!-- Open Graph / Social Sharing Metadata -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Parallax News Intelligence" />
+  <meta property="og:title" content="Parallax · News Bias &amp; Framing Analysis" />
+  <meta property="og:description" content="Compare how different news publishers cover the same event with transparent tone, framing, and evidence-backed analysis." />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Parallax · News Bias &amp; Framing Analysis" />
+  <meta name="twitter:description" content="Multi-publisher news coverage comparison, framing analysis, and evidence-backed intelligence reports." />
   <title>Parallax · News Bias &amp; Framing</title>
   <!-- Fonts named in index.css; the app falls back to system fonts when offline -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -18,7 +27,7 @@
       if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
     } catch (error) {}
   </script>
-  <!-- Google Identity Services client library -->
+  <!-- Google Identity Services client library (activates only when VITE_GOOGLE_CLIENT_ID is configured) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 

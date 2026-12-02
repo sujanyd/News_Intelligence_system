@@ -57,6 +57,18 @@ export function App() {
     window.addEventListener('popstate', handleUrlChange)
     return () => window.removeEventListener('popstate', handleUrlChange)
   }, [])
+
+  // Apply noindex directive on private/auth routes (not a security control; backend enforces RBAC)
+  useEffect(() => {
+    const privateTabs = new Set(['admin', 'workspace', 'login', 'register'])
+    let meta = document.querySelector('meta[name="robots"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.setAttribute('name', 'robots')
+      document.head.appendChild(meta)
+    }
+    meta.setAttribute('content', privateTabs.has(activeTab) ? 'noindex, nofollow' : 'index, follow')
+  }, [activeTab])
   const setActiveTab = (tab) => navigate(tab)
 
   // Cards and sections are "printed" as they scroll into view

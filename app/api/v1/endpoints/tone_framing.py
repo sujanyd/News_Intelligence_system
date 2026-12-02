@@ -15,7 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.deps import get_current_user_optional
+from app.core.rate_limit import check_and_log_ai_usage
 from app.models.article import Article
+from app.models.user import User
 from app.schemas.tone_framing import (
     AnalyzeToneFramingRequest,
     ArticleToneResponse,
@@ -67,7 +70,16 @@ def analyze_tone_and_framing(
     article_id: int,
     payload: Optional[AnalyzeToneFramingRequest] = None,
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    check_and_log_ai_usage(
+        db=db,
+        operation_type="tone_framing_analysis",
+        provider="local",
+        model="parallax-tone-framing-v1",
+        user_id=current_user.id if current_user else None,
+        estimated_cost=0.0,
+    )
     service = get_tone_framing_service()
     force_reanalyze = payload.force_reanalyze if payload else False
     try:
@@ -78,11 +90,13 @@ def analyze_tone_and_framing(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Failed to execute tone and framing analysis for article %d: %s", article_id, exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Tone and framing execution failed: {exc}",
+            detail="Tone and framing execution failed.",
         )
 
 
