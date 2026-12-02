@@ -75,8 +75,15 @@ jobs:
           QDRANT_URL: ":memory:"
           RSS_SCHEDULER_ENABLED: "False"
         run: |
-          set -o pipefail
-          pytest tests/ --tb=short -q 2>&1 | tee pytest_ci_output.txt
+          set +e
+          pytest tests/ --tb=short -q > pytest_ci_output.txt 2>&1
+          RC=$?
+          cat pytest_ci_output.txt
+          if [ $RC -ne 0 ]; then
+            SUMMARY=$(grep -E "^(FAILED|ERROR|E   )" pytest_ci_output.txt | head -n 15 | tr '\n' ' | ')
+            echo "::error title=Pytest Failure::$SUMMARY"
+          fi
+          exit $RC
 
       - name: Publish backend test summary
         if: always()
