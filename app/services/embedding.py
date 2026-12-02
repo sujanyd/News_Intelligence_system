@@ -354,10 +354,6 @@ class SentenceTransformersProvider(BaseEmbeddingProvider):
     @classmethod
     def _load_model(cls, model_name: str):
         if model_name not in cls._cached_models:
-            import os
-            # Prevent remote network poll retries when running offline or sandboxed
-            os.environ.setdefault("HF_HUB_OFFLINE", "1")
-            os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
             try:
                 from sentence_transformers import SentenceTransformer
             except ImportError as exc:
@@ -367,10 +363,19 @@ class SentenceTransformersProvider(BaseEmbeddingProvider):
                 ) from exc
             logger.info("Loading SentenceTransformer model '%s' (local cache)...", model_name)
             try:
-                cls._cached_models[model_name] = SentenceTransformer(model_name, local_files_only=True)
+                # Prefer local cache first to avoid remote polling when weights are already cached
+                cls._cached_models[model_name] = SentenceTransformer(
+                    model_name, local_files_only=True
+                )
             except Exception:
-                # If local_files_only fails (first time download), fallback to standard load
-                cls._cached_models[model_name] = SentenceTransformer(model_name)
+                # First-time download in fresh environments (CI, Docker, new staging hosts)
+                logger.info(
+                    "Model '%s' not found in local cache; downloading from HuggingFace Hub...",
+                    model_name,
+                )
+                cls._cached_models[model_name] = SentenceTransformer(
+                    model_name, local_files_only=False
+                )
         return cls._cached_models[model_name]
 
     @property
