@@ -34,8 +34,10 @@ class Settings(BaseSettings):
     # PostgreSQL Database Connection URL
     # Can be overridden via .env file or environment variable
     DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/news_bias_db"
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 20
+    # Pool capacity (pool_size + max_overflow = 50) exceeds FastAPI's default 40-thread
+    # AnyIO worker pool so sync dependency teardown (`db.close()`) can never deadlock under burst load.
+    DB_POOL_SIZE: int = 20
+    DB_MAX_OVERFLOW: int = 30
     DB_POOL_TIMEOUT_SECONDS: int = 30
     DB_POOL_RECYCLE_SECONDS: int = 1800
 

@@ -47,6 +47,14 @@ from app.schemas.workspace import (
 router = APIRouter(prefix="/workspace", tags=["User Workspace"])
 
 
+def _article_publisher_name(art: Optional[Article]) -> Optional[str]:
+    if not art:
+        return None
+    if getattr(art, "source", None) is not None:
+        return art.source.name
+    return None
+
+
 # ==============================================================================
 # Preferences & Profile
 # ==============================================================================
@@ -147,7 +155,7 @@ def get_bookmarks(
             created_at=bm.created_at,
             article_title=art.title if art else None,
             article_url=art.url if art else None,
-            article_publisher=art.publisher if art else None,
+            article_publisher=_article_publisher_name(art),
             article_published_at=art.published_at if art else None,
         )
         bookmarks.append(b_dict)
@@ -180,7 +188,7 @@ def create_bookmark(
             created_at=existing.created_at,
             article_title=article.title,
             article_url=article.url,
-            article_publisher=article.publisher,
+            article_publisher=_article_publisher_name(article),
             article_published_at=article.published_at,
         )
 
@@ -196,7 +204,7 @@ def create_bookmark(
         created_at=bm.created_at,
         article_title=article.title,
         article_url=article.url,
-        article_publisher=article.publisher,
+        article_publisher=_article_publisher_name(article),
         article_published_at=article.published_at,
     )
 
@@ -310,7 +318,7 @@ def get_collection_detail(
             "id": art.id,
             "title": art.title,
             "url": art.url,
-            "publisher": art.publisher,
+            "publisher": _article_publisher_name(art),
             "published_at": art.published_at.isoformat() if art.published_at else None,
             "added_at": ca.added_at.isoformat(),
         })
