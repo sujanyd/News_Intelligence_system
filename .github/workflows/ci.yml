@@ -1,0 +1,96 @@
+name: Parallax CI Quality Gates
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  backend-tests-and-security:
+    name: Backend Tests, Security & Migration Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify no hardcoded secret patterns in tracked files
+        run: |
+          python - <<'EOF'
+          import re, subprocess, sys
+          bad = []
+          patterns = [
+              re.compile(r"GOCSPX-[A-Za-z0-9_-]{10,}"),
+              re.compile(r"sk-[A-Za-z0-9]{20,}"),
+              re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
+          ]
+          for f in subprocess.check_output(["git", "ls-files"]).decode().splitlines():
+              text = open(f, "r", errors="ignore").read()
+              for pat in patterns:
+                  if pat.search(text):
+                      bad.append(f)
+          if bad:
+              print("Secret pattern detected in:", bad)
+              sys.exit(1)
+          print("Secret scan clean.")
+          EOF
+
+      - name: Run full backend unit, integration, RBAC, isolation & security suite
+        env:
+          PYTHONPATH: "."
+          EMBEDDING_PROVIDER: "mock"
+          QDRANT_URL: ":memory:"
+          RSS_SCHEDULER_ENABLED: "False"
+        run: pytest tests/ -q
+
+      - name: Verify fresh Alembic migration upgrade (SQLite smoke check)
+        env:
+          PYTHONPATH: "."
+          DATABASE_URL: "sqlite:///./ci_migration_smoke.db"
+        run: |
+          alembic upgrade head
+          rm -f ci_migration_smoke.db
+
+  frontend-tests-lint-and-build:
+    name: Frontend Lint, Component Tests & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Lint frontend (oxlint)
+        run: npm run lint
+
+      - name: Run frontend test suite (Vitest)
+        run: npm test -- --run
+
+      - name: Verify production bundle build
+        env:
+          VITE_API_BASE_URL: "https://api.example.com"
+          VITE_API_PREFIX: "/api"
+          VITE_USE_MOCK_DATA: "false"
+        run: npm run build

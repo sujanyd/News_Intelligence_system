@@ -1103,3 +1103,31 @@ git commit -m "feat: add article and news source API endpoints"
 git push origin main
 ```
 
+
+---
+
+## 🚀 14. Pre-Production Security, Testing & Deployment Readiness
+
+Parallax includes a complete pre-production hardening, verification, and deployment suite:
+
+- **Deployment Stack:** [Dockerfile](Dockerfile), [frontend/Dockerfile](frontend/Dockerfile), [frontend/nginx.conf](frontend/nginx.conf), [docker-compose.prod.yml](docker-compose.prod.yml), [.github/workflows/ci.yml](.github/workflows/ci.yml)
+- **Environment Templates:** [.env.example](.env.example), [frontend/.env.example](frontend/.env.example)
+- **Pre-Production Audit & Guides (`docs/pre-production/`):**
+  - [01-baseline-audit.md](docs/pre-production/01-baseline-audit.md) — Baseline repository audit
+  - [02-authentication-audit.md](docs/pre-production/02-authentication-audit.md) — Argon2id, HttpOnly cookies, CSRF, replay detection & TOTP MFA
+  - [03-authorization-matrix.md](docs/pre-production/03-authorization-matrix.md) — Endpoint RBAC permission matrix
+  - [04-data-isolation-report.md](docs/pre-production/04-data-isolation-report.md) — Multi-user IDOR & privacy verification
+  - [05-portal-verification.md](docs/pre-production/05-portal-verification.md) — User & Admin portal verification
+  - [06-regression-results.md](docs/pre-production/06-regression-results.md) — News intelligence regression suite
+  - [07-database-verification.md](docs/pre-production/07-database-verification.md) — PostgreSQL & Qdrant persistence verification
+  - [08-security-audit.md](docs/pre-production/08-security-audit.md) — OWASP & SSRF security audit
+  - [09-performance-results.md](docs/pre-production/09-performance-results.md) — Controlled 10/50/100 concurrent user benchmarks
+  - [10-backup-recovery.md](docs/pre-production/10-backup-recovery.md) — Tested PostgreSQL & Qdrant backup/restore procedures
+  - [11-deployment-guide.md](docs/pre-production/11-deployment-guide.md) — Provider-independent deployment guide
+  - [12-environment-variables.md](docs/pre-production/12-environment-variables.md) — Safe production environment variables
+  - [13-google-oauth-activation.md](docs/pre-production/13-google-oauth-activation.md) — Post-deployment Google OAuth activation
+  - [14-monitoring-guide.md](docs/pre-production/14-monitoring-guide.md) — Health probes, structured logs & alert thresholds
+  - [15-bug-fix-log.md](docs/pre-production/15-bug-fix-log.md) — Defect remediation log
+  - [16-release-checklist.md](docs/pre-production/16-release-checklist.md) — Pre-launch checklist
+  - [17-final-readiness-report.md](docs/pre-production/17-final-readiness-report.md) — Final readiness report & release decision
+- **Draft Legal & Publisher Rights:** [docs/legal/DRAFT_PRIVACY_TERMS_AND_PUBLISHER_RIGHTS.md](docs/legal/DRAFT_PRIVACY_TERMS_AND_PUBLISHER_RIGHTS.md) *(draft requiring owner legal review)*
