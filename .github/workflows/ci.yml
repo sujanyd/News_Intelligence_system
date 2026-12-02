@@ -10,6 +10,21 @@ jobs:
   backend-tests-and-security:
     name: Backend Tests, Security & Migration Check
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: news_bias_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,21 +61,30 @@ jobs:
           print("Secret scan clean.")
           EOF
 
+      - name: Apply Alembic migrations against CI PostgreSQL
+        env:
+          PYTHONPATH: "."
+          DATABASE_URL: "postgresql+psycopg://postgres:ci_postgres_password@localhost:5432/news_bias_db"
+        run: alembic upgrade head
+
       - name: Run full backend unit, integration, RBAC, isolation & security suite
         env:
           PYTHONPATH: "."
+          DATABASE_URL: "postgresql+psycopg://postgres:ci_postgres_password@localhost:5432/news_bias_db"
           EMBEDDING_PROVIDER: "mock"
           QDRANT_URL: ":memory:"
           RSS_SCHEDULER_ENABLED: "False"
-        run: pytest tests/ -q
-
-      - name: Verify fresh Alembic migration upgrade (SQLite smoke check)
-        env:
-          PYTHONPATH: "."
-          DATABASE_URL: "sqlite:///./ci_migration_smoke.db"
         run: |
-          alembic upgrade head
-          rm -f ci_migration_smoke.db
+          set -o pipefail
+          pytest tests/ --tb=short -q 2>&1 | tee pytest_ci_output.txt
+
+      - name: Publish backend test summary
+        if: always()
+        run: |
+          echo "### Backend Pytest Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 60 pytest_ci_output.txt >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
   frontend-tests-lint-and-build:
     name: Frontend Lint, Component Tests & Production Build
