@@ -369,8 +369,31 @@ class TestExtractionQuality:
 
 class TestSecurityRemediation:
     def test_no_exposed_passwords_in_documentation(self):
-        import subprocess
-        # Search documentation for unescaped or specific pattern
-        cmd = ["git", "grep", "-i", "Sujan%408904", "docs/"]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        assert res.returncode != 0, f"Exposed credential pattern found in documentation: {res.stdout}"
+        import re
+        from pathlib import Path
+
+        # Ensure documentation contains no non-placeholder PostgreSQL passwords
+        url_pw_re = re.compile(r"postgresql(?:\+\w+)?://[^:\s/]+:([^@\s/]+)@")
+        allowed_placeholders = {
+            "<password>",
+            "[password]",
+            "...",
+            "password",
+            "secure_password",
+            "postgres",
+            "postgrespassword",
+            "your_password",
+            "your-password",
+            "***",
+            "changeme",
+            "${postgres_password}",
+        }
+        leaks = []
+        for path in Path("docs").rglob("*.md"):
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                for m in url_pw_re.finditer(line):
+                    pw = m.group(1).strip().lower()
+                    if pw not in allowed_placeholders and not pw.startswith("<"):
+                        leaks.append(f"{path}:{lineno}")
+        assert not leaks, f"Exposed database credentials found in documentation: {leaks}"

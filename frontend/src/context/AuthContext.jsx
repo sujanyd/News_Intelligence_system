@@ -3,143 +3,274 @@ import { getApiEndpoint } from '../api/config'
 
 const AuthContext = createContext(null)
 
-const AUTH_STORAGE_KEY = 'parallax_auth'
+// Only non-sensitive display metadata & short-lived access token live in sessionStorage;
+// long-lived refresh tokens are NEVER stored in localStorage (managed via HttpOnly cookies).
+const SESSION_KEY = 'parallax_session_v2'
+
+function readCookie(name) {
+  if (typeof document === 'undefined') return ''
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
+function readInitialSession() {
+  try {
+    // Clean up any legacy localStorage token blob from earlier versions
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('parallax_auth')) {
+      localStorage.removeItem('parallax_auth')
+    }
+    const stored = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SESSION_KEY) : null
+    if (stored) {
+      const parsed = JSON.parse(stored)
+      return { user: parsed.user || null, token: parsed.token || null }
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+  return { user: null, token: null }
+}
+
+function persistSession(user, token) {
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    if (user && token) {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ user, token }))
+    } else {
+      sessionStorage.removeItem(SESSION_KEY)
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [token, setToken] = useState(null)
-  const [refreshToken, setRefreshToken] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const initial = readInitialSession()
+  const [user, setUser] = useState(initial.user)
+  const [token, setToken] = useState(initial.token)
+  const [loading, setLoading] = useState(false)
+  const [authConfig, setAuthConfig] = useState({
+    google_oauth_enabled: false,
+    google_client_id: null,
+    email_delivery_configured: false,
+  })
 
-  // Initialize from localStorage
+  // Discover backend auth feature flags (never fails app startup if backend is unreachable)
   useEffect(() => {
+    let active = true
+    const endpoint = getApiEndpoint('/api/v1/auth/config')
+    if (!endpoint || endpoint === '/api/v1/auth/config') return undefined
+    fetch(endpoint)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) setAuthConfig(data)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const applyAuthResponse = useCallback((data) => {
+    setUser(data.user)
+    setToken(data.access_token)
+    persistSession(data.user, data.access_token)
+    return data.user
+  }, [])
+
+  const clearAuth = useCallback(() => {
+    setUser(null)
+    setToken(null)
+    persistSession(null, null)
+  }, [])
+
+  const refreshSession = useCallback(async () => {
+    const endpoint = getApiEndpoint('/api/v1/auth/refresh')
+    const csrf = readCookie('parallax_csrf_token')
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+      },
+      body: JSON.stringify({}),
+    })
+    if (!res.ok) {
+      clearAuth()
+      return null
+    }
+    const data = await res.json()
+    applyAuthResponse(data)
+    return data.access_token
+  }, [applyAuthResponse, clearAuth])
+
+  const login = useCallback(async (email, password, mfaCode = null) => {
+    setLoading(true)
     try {
-      const stored = localStorage.getItem(AUTH_STORAGE_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        setUser(parsed.user)
-        setToken(parsed.token)
-        setRefreshToken(parsed.refreshToken)
+      const endpoint = getApiEndpoint('/api/v1/auth/login')
+      const payload = mfaCode ? { email, password, mfa_code: mfaCode } : { email, password }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}))
+        if (res.status === 403 && errorData?.detail?.mfa_required) {
+          const err = new Error(errorData.detail.message || 'MFA verification required.')
+          err.mfaRequired = true
+          err.mfaToken = errorData.detail.mfa_token
+          throw err
+        }
+        const detail = typeof errorData.detail === 'string'
+          ? errorData.detail
+          : 'Login failed. Please verify your credentials.'
+        throw new Error(detail)
       }
-    } catch (e) {
-      console.error('Failed to parse auth storage', e)
+      const data = await res.json()
+      return applyAuthResponse(data)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [applyAuthResponse])
 
-  const login = useCallback(async (email, password) => {
-    const endpoint = getApiEndpoint('/api/v1/auth/login')
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    })
-    if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}))
-      throw new Error(errorData.detail || 'Login failed. Please verify your credentials.')
-    }
-    const data = await res.json()
-    setUser(data.user)
-    setToken(data.access_token)
-    setRefreshToken(data.refresh_token)
-    localStorage.setItem(
-      AUTH_STORAGE_KEY,
-      JSON.stringify({
-        user: data.user,
-        token: data.access_token,
-        refreshToken: data.refresh_token,
+  const verifyMfaChallenge = useCallback(async (mfaToken, code) => {
+    setLoading(true)
+    try {
+      const endpoint = getApiEndpoint('/api/v1/auth/mfa/verify')
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mfa_token: mfaToken, code }),
       })
-    )
-    return data.user
-  }, [])
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}))
+        throw new Error(errorData.detail || 'Invalid MFA verification code.')
+      }
+      const data = await res.json()
+      return applyAuthResponse(data)
+    } finally {
+      setLoading(false)
+    }
+  }, [applyAuthResponse])
 
   const register = useCallback(async (email, password, displayName) => {
     const endpoint = getApiEndpoint('/api/v1/auth/register')
     const res = await fetch(endpoint, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, display_name: displayName }),
     })
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}))
-      throw new Error(errorData.detail || 'Registration failed')
+      throw new Error(errorData.detail || 'Registration failed.')
     }
-    // Automatically log in after registration
     return login(email, password)
   }, [login])
 
-  const loginWithGoogle = useCallback(async (googleData) => {
+  const loginWithGoogle = useCallback(async (credential) => {
     const endpoint = getApiEndpoint('/api/v1/auth/google')
     const res = await fetch(endpoint, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(googleData),
+      body: JSON.stringify({ credential }),
     })
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}))
-      throw new Error(errorData.detail || 'Google authentication failed')
+      if (res.status === 403 && errorData?.detail?.mfa_required) {
+        const err = new Error(errorData.detail.message || 'MFA verification required.')
+        err.mfaRequired = true
+        err.mfaToken = errorData.detail.mfa_token
+        throw err
+      }
+      throw new Error(
+        typeof errorData.detail === 'string' ? errorData.detail : 'Google authentication failed.'
+      )
     }
     const data = await res.json()
-    setUser(data.user)
-    setToken(data.access_token)
-    setRefreshToken(data.refresh_token)
-    localStorage.setItem(
-      AUTH_STORAGE_KEY,
-      JSON.stringify({
-        user: data.user,
-        token: data.access_token,
-        refreshToken: data.refresh_token,
-      })
-    )
-    return data.user
-  }, [])
+    return applyAuthResponse(data)
+  }, [applyAuthResponse])
 
   const logout = useCallback(async () => {
-    if (refreshToken) {
-      try {
-        const endpoint = getApiEndpoint('/api/v1/auth/logout')
-        await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: refreshToken }),
-        })
-      } catch (e) {
-        // Ignore network errors on logout
-      }
+    try {
+      const endpoint = getApiEndpoint('/api/v1/auth/logout')
+      const csrf = readCookie('parallax_csrf_token')
+      await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+        },
+        body: JSON.stringify({}),
+      })
+    } catch {
+      // Clear local session regardless of network failure
     }
-    setUser(null)
-    setToken(null)
-    setRefreshToken(null)
-    localStorage.removeItem(AUTH_STORAGE_KEY)
-  }, [refreshToken])
+    clearAuth()
+  }, [clearAuth])
 
   const authFetch = useCallback(
     async (url, options = {}) => {
       const fullUrl = url.startsWith('http')
         ? url
         : getApiEndpoint(url.startsWith('/api') ? url : `/api/v1${url.startsWith('/') ? url : `/${url}`}`)
-      const headers = { ...options.headers }
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`
+
+      const buildHeaders = (bearer) => ({
+        ...options.headers,
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      })
+
+      let res = await fetch(fullUrl, {
+        ...options,
+        credentials: 'include',
+        headers: buildHeaders(token),
+      })
+
+      // Attempt one silent cookie-based refresh on 401 before signing out
+      if (res.status === 401 && token) {
+        const refreshedToken = await refreshSession()
+        if (refreshedToken) {
+          res = await fetch(fullUrl, {
+            ...options,
+            credentials: 'include',
+            headers: buildHeaders(refreshedToken),
+          })
+        }
       }
-      return fetch(fullUrl, { ...options, headers })
+      return res
     },
-    [token]
+    [token, refreshSession]
   )
+
+  const updateLocalUser = useCallback((patch) => {
+    setUser((prev) => {
+      if (!prev) return prev
+      const updated = { ...prev, ...patch }
+      persistSession(updated, token)
+      return updated
+    })
+  }, [token])
 
   const value = {
     user,
     token,
-    refreshToken,
     loading,
+    authConfig,
     isAdmin: user?.role === 'ADMIN',
     isAuthenticated: !!user,
     login,
+    verifyMfaChallenge,
     register,
     loginWithGoogle,
+    refreshSession,
     logout,
     authFetch,
+    updateLocalUser,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

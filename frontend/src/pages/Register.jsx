@@ -7,7 +7,7 @@ import GoogleSignInButton from '../components/GoogleSignInButton'
 import { useAuth } from '../context/AuthContext'
 
 export function Register({ onNavigate }) {
-  const { register } = useAuth()
+  const { register, authConfig } = useAuth()
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -17,6 +17,10 @@ export function Register({ onNavigate }) {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError(null)
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.')
+      return
+    }
     setLoading(true)
     try {
       await register(email, password, displayName)
@@ -28,6 +32,8 @@ export function Register({ onNavigate }) {
     }
   }
 
+  const showGoogle = Boolean(authConfig?.google_oauth_enabled)
+
   return (
     <div className="page-register">
       <PageHeader
@@ -37,7 +43,11 @@ export function Register({ onNavigate }) {
 
       <Card
         title="Account Details"
-        subtitle="Sign up with your Google account or fill in your analyst profile"
+        subtitle={
+          showGoogle
+            ? 'Sign up with your Google account or fill in your analyst profile'
+            : 'Fill in your analyst profile to create an account'
+        }
       >
         {error && (
           <div style={{ marginBottom: '1.25rem' }}>
@@ -45,20 +55,24 @@ export function Register({ onNavigate }) {
           </div>
         )}
 
-        <div style={{ maxWidth: '720px', marginBottom: '1.25rem' }}>
-          <GoogleSignInButton
-            text="Sign up with Google"
-            onSuccess={() => onNavigate('workspace')}
-          />
-        </div>
+        {showGoogle && (
+          <>
+            <div style={{ maxWidth: '720px', marginBottom: '1.25rem' }}>
+              <GoogleSignInButton
+                text="Sign up with Google"
+                onSuccess={() => onNavigate('workspace')}
+              />
+            </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '0.5rem 0 1.25rem', maxWidth: '720px' }}>
-          <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--color-border)' }} />
-          <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-muted)' }}>
-            or create with email
-          </span>
-          <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--color-border)' }} />
-        </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '0.5rem 0 1.25rem', maxWidth: '720px' }}>
+              <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--color-border)' }} />
+              <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-muted)' }}>
+                or create with email
+              </span>
+              <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--color-border)' }} />
+            </div>
+          </>
+        )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '720px' }}>
           <FormField
@@ -91,7 +105,7 @@ export function Register({ onNavigate }) {
             placeholder="••••••••"
           />
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)' }}>
             <button
               type="submit"
               className="btn btn-primary"

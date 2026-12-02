@@ -34,9 +34,11 @@ def run_verification():
     print("  News Bias and Framing Analysis System - PostgreSQL Verification")
     print("=" * 70)
 
-    # 1. Test database connection
+    # 1. Test database connection (never print credentials/passwords)
     print("\n[Step 1/5] Testing PostgreSQL Connection...")
-    print(f"  Target DATABASE_URL: {settings.DATABASE_URL}")
+    from sqlalchemy.engine import make_url
+    safe_url = make_url(settings.DATABASE_URL).render_as_string(hide_password=True)
+    print(f"  Target DATABASE_URL: {safe_url}")
     try:
         engine = create_engine(settings.DATABASE_URL)
         with engine.connect() as conn:

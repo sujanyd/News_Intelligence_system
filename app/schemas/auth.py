@@ -1,5 +1,5 @@
 """
-Pydantic v2 schemas for Authentication and Token Management.
+Pydantic v2 schemas for Authentication, MFA, Sessions, and Token Management.
 """
 
 from datetime import datetime
@@ -13,25 +13,27 @@ class UserRegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="Minimum 8 characters")
     display_name: str = Field(..., min_length=2, max_length=100)
 
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
 class UserLoginRequest(BaseModel):
-    """Payload for user login."""
+    """Payload for user login (supports optional TOTP code for MFA-enabled accounts)."""
     email: EmailStr
-    password: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1, max_length=128)
+    mfa_code: Optional[str] = Field(None, min_length=6, max_length=10)
 
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
 class UserPublicResponse(BaseModel):
-    """Public representation of a user profile."""
+    """Public representation of a user profile. Never exposes password_hash or mfa_secret."""
     id: int
     email: str
     display_name: str
     role: str
     account_status: str
     is_verified: bool
+    mfa_enabled: bool = False
     auth_provider: str = "local"
     avatar_url: Optional[str] = None
     created_at: datetime
@@ -50,8 +52,8 @@ class TokenResponse(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    """Payload to refresh an access token."""
-    refresh_token: str
+    """Payload to refresh an access token (optional when HttpOnly cookie is used)."""
+    refresh_token: Optional[str] = None
 
 
 class PasswordResetRequest(BaseModel):
@@ -61,8 +63,13 @@ class PasswordResetRequest(BaseModel):
 
 class PasswordResetConfirmRequest(BaseModel):
     """Payload to confirm password reset with a token."""
-    token: str
+    token: str = Field(..., min_length=10)
     new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class EmailVerifyRequest(BaseModel):
+    """Payload to verify an email address with a single-use token."""
+    token: str = Field(..., min_length=10)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -72,12 +79,57 @@ class ChangePasswordRequest(BaseModel):
 
 
 class GoogleLoginRequest(BaseModel):
-    """Payload containing Google ID token from frontend sign-in or authorization code."""
-    credential: Optional[str] = Field(None, description="Google OAuth ID Token (JWT)")
-    email: Optional[EmailStr] = None
-    display_name: Optional[str] = None
-    google_id: Optional[str] = None
-    avatar_url: Optional[str] = None
+    """
+    Strict payload containing ONLY a signed Google OAuth ID Token (JWT).
+    Arbitrary unverified profile fields (email, google_id, display_name) are rejected.
+    """
+    credential: str = Field(..., min_length=20, description="Verified Google Identity Services ID Token (JWT)")
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class GoogleLinkRequest(BaseModel):
+    """Explicit account linking payload requiring current password + verified Google ID token."""
+    credential: str = Field(..., min_length=20)
+    current_password: str = Field(..., min_length=1)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class MFASetupResponse(BaseModel):
+    """Response when initiating TOTP MFA setup."""
+    secret: str
+    otpauth_uri: str
+
+
+class MFAVerifyCodeRequest(BaseModel):
+    """Payload to enable MFA by verifying a live 6-digit TOTP code."""
+    code: str = Field(..., min_length=6, max_length=10)
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+class MFADisableRequest(BaseModel):
+    """Payload to disable MFA (requires password + live TOTP code)."""
+    current_password: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=6, max_length=10)
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+class MFAChallengeVerifyRequest(BaseModel):
+    """Payload to complete login after an MFA challenge."""
+    mfa_token: str = Field(..., min_length=10)
+    code: str = Field(..., min_length=6, max_length=10)
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+class AuthConfigResponse(BaseModel):
+    """Public authentication feature availability flags."""
+    google_oauth_enabled: bool
+    google_client_id: Optional[str] = None
+    email_delivery_configured: bool
 
 
 class UserSessionResponse(BaseModel):

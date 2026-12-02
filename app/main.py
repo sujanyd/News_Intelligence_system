@@ -1,17 +1,22 @@
 """
 FastAPI Application Entry Point.
 
-Initializes the FastAPI application, registers middleware (CORS),
-mounts API routers, and defines root/health endpoints.
+Initializes the FastAPI application, validates production safety configuration,
+registers security/observability/rate-limit/CORS middleware, mounts API routers,
+and defines root/health endpoints.
 """
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import logging
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 import uvicorn
 
 from app.core.config import settings
 from app.core.request_guard import request_guard
+from app.core.rate_limit import rate_limit_middleware
+from app.core.security_headers import security_and_observability_middleware
 from app.api.v1.endpoints import health
 from app.api.v1.router import api_v1_router
 from app.db.session import SessionLocal
@@ -21,14 +26,19 @@ from app.services.embedding import get_embedding_provider
 from app.services.vector_db import get_vector_db_service
 from app.services.scheduler import get_rss_scheduler
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     Application lifespan context manager.
-    Warms up vector DB with existing database embeddings on startup and
-    starts the background RSS scheduler. Gracefully stops the scheduler on shutdown.
+    Validates production configuration, warms up vector DB with existing database
+    embeddings on startup, and starts the background RSS scheduler.
+    Gracefully stops the scheduler on shutdown.
     """
+    settings.validate_production_config()
+
     try:
         db = SessionLocal()
         vec_service = get_vector_db_service()
@@ -69,48 +79,72 @@ def create_application() -> FastAPI:
     """
     Application factory that configures and returns the FastAPI instance.
     """
+    docs_enabled = not settings.is_production
     application = FastAPI(
         title=settings.PROJECT_NAME,
         version=settings.VERSION,
         description="Backend API for the News Bias and Framing Analysis System.",
-        debug=settings.DEBUG,
+        debug=bool(settings.DEBUG and not settings.is_production),
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
     )
 
     # Reject values the database cannot store (numbers out of range, zero bytes)
-    # with a clear 422 instead of a crash. Added before CORS so that CORS wraps it
-    # and the browser can read the 422.
+    # with a clear 422 instead of a crash.
     application.middleware("http")(request_guard)
 
-    # Enable Cross-Origin Resource Sharing (CORS) for local frontend development
+    # Enforce configurable API / Auth / AI rate limits (429 + Retry-After)
+    application.middleware("http")(rate_limit_middleware)
+
+    # Security headers (CSP, HSTS, X-Frame-Options, nosniff), X-Request-ID, metrics
+    application.middleware("http")(security_and_observability_middleware)
+
+    # Restricted explicit CORS origins (never "*" with credentials)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.cors_origins_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-CSRF-Token", "X-Request-ID"],
     )
 
-    # Health check endpoint directly accessible at /health
+    # Prevent leaking internal stack traces on unhandled exceptions in production
+    @application.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        req_id = getattr(request.state, "request_id", None)
+        logger.exception("Unhandled server exception request_id=%s", req_id)
+        if settings.is_production:
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "detail": "An internal server error occurred.",
+                    "request_id": req_id,
+                },
+            )
+        raise exc
+
+    # Health check endpoints (/health, /health/live, /health/ready)
     application.include_router(health.router)
 
-    # Versioned API routes accessible at /api/v1 (e.g., /api/v1/sources, /api/v1/articles)
+    # Versioned API routes accessible at /api/v1
     application.include_router(api_v1_router, prefix=settings.API_V1_PREFIX)
 
-    # API routes accessible at /api (e.g., /api/sources, /api/articles) matching frontend default prefix
+    # Compatibility API routes accessible at /api
     application.include_router(api_v1_router, prefix="/api")
 
     @application.get("/", tags=["Root"])
     async def root():
-        """
-        Root endpoint providing navigation links to API documentation and health status.
-        """
-        return {
+        """Root endpoint providing service metadata."""
+        payload = {
             "message": f"Welcome to {settings.PROJECT_NAME} API",
-            "docs_url": "/docs",
             "health_url": "/health",
             "version": settings.VERSION,
         }
+        if docs_enabled:
+            payload["docs_url"] = "/docs"
+        return payload
 
     return application
 
@@ -122,5 +156,5 @@ if __name__ == "__main__":
         "app.main:app",
         host=settings.HOST,
         port=settings.PORT,
-        reload=settings.DEBUG,
+        reload=bool(settings.DEBUG and not settings.is_production),
     )

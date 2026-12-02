@@ -5,7 +5,12 @@ uvicorn[standard]>=0.28.0,<1.0.0
 # Settings & Data Validation
 pydantic>=2.6.0,<3.0.0
 pydantic-settings>=2.2.0,<3.0.0
+email-validator>=2.1.0
 python-dotenv>=1.0.1
+
+# Authentication & Security
+argon2-cffi>=23.1.0
+PyJWT[crypto]>=2.8.0
 
 # Database & ORM (PostgreSQL ready)
 sqlalchemy>=2.0.28,<3.0.0

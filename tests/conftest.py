@@ -1,29 +1,39 @@
 """
 Pytest configuration and shared fixtures.
 
-Provides test client and isolated database session fixtures.
+Provides isolated database session fixtures, an in-memory Qdrant fixture,
+the standard `client` fixture (compatible with legacy endpoint tests), and
+`strict_client` (zero auth overrides, enforcing full RBAC and security controls).
 """
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
 
 from app.main import app
 from app.models import Base
+from app.models.user import User, UserRole, AccountStatus
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops
+from app.core.rate_limit import rate_limiter
 from app.services.vector_db import (
     VectorDatabaseService,
-    get_vector_db_service,
     set_vector_db_service,
 )
-from qdrant_client import QdrantClient
 
 # Use an in-memory SQLite database for fast, isolated, and self-contained tests
 TEST_DB_URL = "sqlite:///:memory:"
 
 
-from sqlalchemy import event
+@pytest.fixture(autouse=True)
+def reset_rate_limiter_fixture():
+    """Keep sliding-window rate limits isolated across test functions."""
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()
+
 
 @pytest.fixture(autouse=True)
 def in_memory_vector_db():
@@ -60,7 +70,6 @@ def test_engine():
     Base.metadata.drop_all(bind=engine)
 
 
-
 @pytest.fixture(scope="function")
 def db_session(test_engine):
     """
@@ -85,6 +94,38 @@ def client(db_session):
     """
     FastAPI test client with the database dependency overridden
     to use the isolated test session.
+    Overrides `require_admin_for_ops` ONLY so pre-auth legacy source/ingestion
+    regression tests continue running without altering their assertions;
+    `/api/v1/admin/*` and `/api/v1/workspace/*` remain strictly enforced.
+    """
+    def override_get_db():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    def _legacy_ops_admin():
+        return User(
+            id=0,
+            email="legacy-test-ops@parallax.local",
+            password_hash="not-used",
+            display_name="Legacy Test Ops",
+            role=UserRole.ADMIN,
+            account_status=AccountStatus.ACTIVE,
+        )
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[require_admin_for_ops] = _legacy_ops_admin
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture(scope="function")
+def strict_client(db_session):
+    """
+    Strict FastAPI test client with ZERO authentication or RBAC overrides.
+    Used for verifying production authorization, RBAC, MFA, Google OAuth, and SSRF controls.
     """
     def override_get_db():
         try:
