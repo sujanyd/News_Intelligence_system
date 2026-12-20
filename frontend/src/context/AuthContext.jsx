@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { getApiEndpoint } from '../api/config'
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
+import { HAS_API_CONFIG, getApiEndpoint, isTrustedApiOrigin } from '../api/config'
+import { registerApiAuthHandlers, clearApiAuthHandlers } from '../api/authBridge'
 
 const AuthContext = createContext(null)
 
@@ -47,6 +48,8 @@ export function AuthProvider({ children }) {
   const initial = readInitialSession()
   const [user, setUser] = useState(initial.user)
   const [token, setToken] = useState(initial.token)
+  const tokenRef = useRef(initial.token)
+  const refreshPromiseRef = useRef(null)
   const [loading, setLoading] = useState(false)
   const [authConfig, setAuthConfig] = useState({
     google_oauth_enabled: false,
@@ -57,8 +60,9 @@ export function AuthProvider({ children }) {
   // Discover backend auth feature flags (never fails app startup if backend is unreachable)
   useEffect(() => {
     let active = true
+    if (!HAS_API_CONFIG) return undefined
     const endpoint = getApiEndpoint('/api/v1/auth/config')
-    if (!endpoint || endpoint === '/api/v1/auth/config') return undefined
+    if (!endpoint) return undefined
     fetch(endpoint)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -71,6 +75,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const applyAuthResponse = useCallback((data) => {
+    tokenRef.current = data.access_token
     setUser(data.user)
     setToken(data.access_token)
     persistSession(data.user, data.access_token)
@@ -78,31 +83,66 @@ export function AuthProvider({ children }) {
   }, [])
 
   const clearAuth = useCallback(() => {
+    tokenRef.current = null
     setUser(null)
     setToken(null)
     persistSession(null, null)
   }, [])
 
+  // Single-flight refresh mutex prevents concurrent 401 storms from triggering replay revocation
   const refreshSession = useCallback(async () => {
-    const endpoint = getApiEndpoint('/api/v1/auth/refresh')
-    const csrf = readCookie('parallax_csrf_token')
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
-      },
-      body: JSON.stringify({}),
-    })
-    if (!res.ok) {
-      clearAuth()
-      return null
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current
     }
-    const data = await res.json()
-    applyAuthResponse(data)
-    return data.access_token
+    const promise = (async () => {
+      try {
+        const endpoint = getApiEndpoint('/api/v1/auth/refresh')
+        if (!isTrustedApiOrigin(endpoint)) {
+          clearAuth()
+          return null
+        }
+        const csrf = readCookie('parallax_csrf_token')
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+          },
+          body: JSON.stringify({}),
+        })
+        if (!res.ok) {
+          clearAuth()
+          return null
+        }
+        const data = await res.json()
+        applyAuthResponse(data)
+        return data.access_token
+      } catch {
+        clearAuth()
+        return null
+      } finally {
+        refreshPromiseRef.current = null
+      }
+    })()
+    refreshPromiseRef.current = promise
+    return promise
   }, [applyAuthResponse, clearAuth])
+
+  // Keep shared API client bridge synchronized with in-memory access token & refresh mutex
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+
+  useEffect(() => {
+    registerApiAuthHandlers({
+      getAccessToken: () => tokenRef.current,
+      refreshAccessToken: refreshSession,
+    })
+    return () => {
+      clearApiAuthHandlers()
+    }
+  }, [refreshSession])
 
   const login = useCallback(async (email, password, mfaCode = null) => {
     setLoading(true)
@@ -220,6 +260,11 @@ export function AuthProvider({ children }) {
         ? url
         : getApiEndpoint(url.startsWith('/api') ? url : `/api/v1${url.startsWith('/') ? url : `/${url}`}`)
 
+      if (!isTrustedApiOrigin(fullUrl)) {
+        throw new Error('Blocked authenticated request to untrusted origin.')
+      }
+
+      const activeBearer = tokenRef.current
       const buildHeaders = (bearer) => ({
         ...options.headers,
         ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
@@ -228,11 +273,11 @@ export function AuthProvider({ children }) {
       let res = await fetch(fullUrl, {
         ...options,
         credentials: 'include',
-        headers: buildHeaders(token),
+        headers: buildHeaders(activeBearer),
       })
 
-      // Attempt one silent cookie-based refresh on 401 before signing out
-      if (res.status === 401 && token) {
+      // Attempt at most ONE silent cookie-based refresh on 401 before signing out
+      if (res.status === 401 && activeBearer) {
         const refreshedToken = await refreshSession()
         if (refreshedToken) {
           res = await fetch(fullUrl, {
@@ -244,7 +289,7 @@ export function AuthProvider({ children }) {
       }
       return res
     },
-    [token, refreshSession]
+    [refreshSession]
   )
 
   const updateLocalUser = useCallback((patch) => {
@@ -282,4 +327,8 @@ export function useAuth() {
     throw new Error('useAuth must be used within an AuthProvider')
   }
   return context
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext)
 }

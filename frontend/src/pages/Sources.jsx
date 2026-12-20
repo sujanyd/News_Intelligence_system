@@ -8,7 +8,8 @@ import DataTable from '../components/DataTable'
 import DataModeBadge from '../components/DataModeBadge'
 import AddSourceForm from '../components/AddSourceForm'
 import RssFeedList from '../components/RssFeedList'
-import { fetchSourceActivity, fetchSources } from '../api/newsApi'
+import { fetchSourceActivity, fetchSources, USE_MOCK_DATA } from '../api/newsApi'
+import { useOptionalAuth } from '../context/AuthContext'
 import { NavigationContext } from '../navigation'
 import { formatDate } from '../utils/formatDate'
 
@@ -28,6 +29,8 @@ function formatArticleCount({ count, isComplete }) {
  */
 export function Sources() {
   const navigate = useContext(NavigationContext)
+  const auth = useOptionalAuth()
+  const canManageSources = USE_MOCK_DATA || Boolean(auth?.isAdmin)
   // { [sourceId]: { count, isComplete, newest } | { error } }
   const [activity, setActivity] = useState({})
   const [sources, setSources] = useState([])
@@ -186,8 +189,17 @@ export function Sources() {
           {renderSourceList()}
         </Card>
 
-        <Card title="Add a Source" subtitle="Fields marked * are required">
-          <AddSourceForm onSourceAdded={handleSourceAdded} />
+        <Card
+          title="Add a Source"
+          subtitle={canManageSources ? 'Fields marked * are required' : 'Administrator access required'}
+        >
+          {canManageSources ? (
+            <AddSourceForm onSourceAdded={handleSourceAdded} />
+          ) : (
+            <p className="field-hint">
+              Sign in with an Administrator account to register new RSS news sources.
+            </p>
+          )}
         </Card>
       </div>
 

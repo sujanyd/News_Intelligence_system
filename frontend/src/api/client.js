@@ -10,7 +10,8 @@
  * It never hides a failure: if something goes wrong, it throws.
  */
 
-import { API_BASE_URL, getApiEndpoint } from './config'
+import { API_BASE_URL, HAS_API_CONFIG, IS_SAME_ORIGIN_API, getApiEndpoint, isTrustedApiOrigin } from './config'
+import { getAuthAccessToken, refreshAuthAccessToken } from './authBridge'
 
 // Give up if the backend has not answered after 10 seconds
 export const REQUEST_TIMEOUT_MS = 10000
@@ -77,12 +78,34 @@ export function readErrorDetail(body) {
  */
 export async function apiRequest(
   path,
-  { method = 'GET', body, query, timeoutMs = REQUEST_TIMEOUT_MS } = {}
+  { method = 'GET', body, query, timeoutMs = REQUEST_TIMEOUT_MS, _retried = false } = {}
 ) {
-  if (!API_BASE_URL) {
+  if (!HAS_API_CONFIG) {
     throw new ApiError(
       'The backend URL is not set. Add VITE_API_BASE_URL to frontend/.env and restart the dev server.'
     )
+  }
+
+  const targetUrl = buildUrl(path, query)
+  const trustedOrigin = isTrustedApiOrigin(targetUrl)
+  const accessToken = trustedOrigin ? getAuthAccessToken() : null
+
+  const buildFetchOptions = (bearerToken, signal) => {
+    const headers = {
+      Accept: 'application/json',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+    }
+    const opts = {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    }
+    if (bearerToken && trustedOrigin) {
+      opts.credentials = 'include'
+    }
+    return opts
   }
 
   // Step 1: send the request (and stop waiting if it takes too long)
@@ -90,25 +113,26 @@ export async function apiRequest(
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   let response
   try {
-    response = await fetch(buildUrl(path, query), {
-      method,
-      headers: {
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    })
+    response = await fetch(targetUrl, buildFetchOptions(accessToken, controller.signal))
   } catch (error) {
     if (error.name === 'AbortError') {
       throw new ApiError('The backend took too long to respond. Please try again.')
     }
     // fetch() fails like this when the server is off, the address is wrong, or CORS blocks it
+    const targetLabel = IS_SAME_ORIGIN_API ? 'the same-origin /api proxy' : API_BASE_URL
     throw new ApiError(
-      `Could not reach the backend at ${API_BASE_URL}. Check that it is running and allows requests from this site (CORS).`
+      `Could not reach the backend at ${targetLabel}. Check that it is running and allows requests from this site (CORS).`
     )
   } finally {
     clearTimeout(timer)
+  }
+
+  // Attempt at most ONE silent cookie+CSRF refresh on 401 when we sent a Bearer token
+  if (response.status === 401 && accessToken && trustedOrigin && !_retried) {
+    const refreshedToken = await refreshAuthAccessToken()
+    if (refreshedToken) {
+      return apiRequest(path, { method, body, query, timeoutMs, _retried: true })
+    }
   }
 
   // Step 2: read the answer as JSON (an empty answer becomes null)

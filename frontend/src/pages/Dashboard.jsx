@@ -33,6 +33,7 @@ import {
   runNewsCollection,
 } from '../api/newsApi'
 import { getSourceName } from '../utils/getSourceName'
+import { useOptionalAuth } from '../context/AuthContext'
 
 // How many of the newest articles the dashboard shows
 const RECENT_ARTICLES_COUNT = 5
@@ -168,6 +169,8 @@ async function loadTotals() {
  * @param {(tab: string) => void} [props.onNavigate] - opens another page, e.g. 'articles'
  */
 export function Dashboard({ onNavigate }) {
+  const auth = useOptionalAuth()
+  const canRunIngestion = INGESTION_AVAILABLE && (USE_MOCK_DATA || Boolean(auth?.isAdmin))
   const [isCheckingBackend, setIsCheckingBackend] = useState(false)
   const [checkResult, setCheckResult] = useState(null)
 
@@ -624,8 +627,12 @@ export function Dashboard({ onNavigate }) {
       {/* News collection button and the result of the last run */}
       <section className="dashboard-section" style={{ marginTop: '2rem' }}>
         <IngestionPanel
-          isAvailable={INGESTION_AVAILABLE}
-          unavailableReason="Turned off while the app shows mock data. Set VITE_USE_MOCK_DATA=false to collect real news."
+          isAvailable={canRunIngestion}
+          unavailableReason={
+            INGESTION_AVAILABLE
+              ? 'Sign in with an Administrator account (or open the Admin Portal) to trigger live news collection.'
+              : 'Turned off while the app shows mock data. Set VITE_USE_MOCK_DATA=false to collect real news.'
+          }
           onRun={runNewsCollection}
           onSuccess={handleCollectionFinished}
         />
