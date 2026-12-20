@@ -96,10 +96,23 @@ class GoogleLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class MFASetupRequest(BaseModel):
+    """
+    Optional payload for initiating TOTP MFA setup.
+    When MFA is already active on the account, BOTH current_password and current_code
+    are required to stage a replacement enrollment without disabling active MFA.
+    """
+    current_password: Optional[str] = Field(default=None, min_length=1)
+    current_code: Optional[str] = Field(default=None, min_length=6, max_length=10)
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
 class MFASetupResponse(BaseModel):
     """Response when initiating TOTP MFA setup."""
     secret: str
     otpauth_uri: str
+    expires_in_seconds: int = 900
 
 
 class MFAVerifyCodeRequest(BaseModel):

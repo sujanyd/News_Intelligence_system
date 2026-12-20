@@ -41,6 +41,7 @@ from app.schemas.auth import (
     UserPublicResponse,
     GoogleLoginRequest,
     GoogleLinkRequest,
+    MFASetupRequest,
     MFASetupResponse,
     MFAVerifyCodeRequest,
     MFADisableRequest,
@@ -389,33 +390,71 @@ def resend_verification(
 
 @router.post("/mfa/setup", response_model=MFASetupResponse)
 def mfa_setup(
+    request: Request,
+    req: Optional[MFASetupRequest] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Generate a TOTP secret and otpauth:// URI for authenticator app enrollment."""
-    secret, uri = AuthService.setup_mfa(db, current_user)
+    """
+    Generate and stage a pending TOTP secret and otpauth:// URI.
+    If MFA is already active, requires current_password and current_code;
+    never disables active MFA until the new enrollment is verified.
+    """
+    client_ip = request.client.host if request.client else None
+    request_id = getattr(request.state, "request_id", None)
+    secret, uri = AuthService.setup_mfa(
+        db,
+        current_user,
+        current_password=req.current_password if req else None,
+        current_code=req.current_code if req else None,
+        ip_address=client_ip,
+        request_id=request_id,
+    )
     return MFASetupResponse(secret=secret, otpauth_uri=uri)
 
 
 @router.post("/mfa/enable", status_code=status.HTTP_200_OK)
 def mfa_enable(
     req: MFAVerifyCodeRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Confirm authenticator enrollment with a live 6-digit TOTP code."""
-    AuthService.enable_mfa(db, current_user, req.code)
+    """Confirm pending authenticator enrollment with a live 6-digit TOTP code."""
+    client_ip = request.client.host if request.client else None
+    request_id = getattr(request.state, "request_id", None)
+    current_sid = getattr(request.state, "session_id", None)
+    AuthService.enable_mfa(
+        db,
+        current_user,
+        req.code,
+        current_session_id=current_sid,
+        ip_address=client_ip,
+        request_id=request_id,
+    )
     return {"message": "MFA enabled successfully. Future logins will require a TOTP code."}
 
 
 @router.post("/mfa/disable", status_code=status.HTTP_200_OK)
 def mfa_disable(
     req: MFADisableRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Disable TOTP MFA (requires current password + live TOTP code)."""
-    AuthService.disable_mfa(db, current_user, req.current_password, req.code)
+    client_ip = request.client.host if request.client else None
+    request_id = getattr(request.state, "request_id", None)
+    current_sid = getattr(request.state, "session_id", None)
+    AuthService.disable_mfa(
+        db,
+        current_user,
+        req.current_password,
+        req.code,
+        current_session_id=current_sid,
+        ip_address=client_ip,
+        request_id=request_id,
+    )
     return {"message": "MFA disabled successfully."}
 
 

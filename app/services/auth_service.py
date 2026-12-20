@@ -29,8 +29,11 @@ from app.core.security import (
     generate_totp_secret,
     get_totp_provisioning_uri,
     verify_totp_code,
+    encrypt_mfa_secret,
+    decrypt_mfa_secret,
     hash_token,
 )
+from app.models.admin import AdminAuditLog
 from app.models.user import (
     User,
     UserRole,
@@ -64,6 +67,32 @@ def _to_public_user(user: User) -> UserPublicResponse:
     )
 
 
+MFA_PENDING_EXPIRE_MINUTES = 15
+
+
+def _record_security_audit(
+    db: Session,
+    actor_user_id: int,
+    action: str,
+    details: str,
+    ip_address: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> None:
+    """Persist a security-sensitive MFA/auth audit record in the current transaction."""
+    safe_req_id = (request_id or "")[:64] or None
+    db.add(
+        AdminAuditLog(
+            actor_user_id=actor_user_id,
+            action=action,
+            resource_type="user_mfa",
+            resource_id=str(actor_user_id),
+            sanitized_change_summary=details,
+            ip_address=(ip_address or "")[:64] or None,
+            request_id=safe_req_id,
+        )
+    )
+
+
 def _issue_session_and_tokens(
     db: Session,
     user: User,
@@ -86,6 +115,7 @@ def _issue_session_and_tokens(
         user_agent=user_agent,
         expires_at=refresh_expires,
         last_used_at=now,
+        mfa_verified=bool(mfa_verified),
         revoked_at=None,
     )
     db.add(session)
@@ -98,7 +128,7 @@ def _issue_session_and_tokens(
             "email": user.email,
             "name": user.display_name,
             "sid": session.id,
-            "mfa_verified": mfa_verified,
+            "mfa_verified": bool(session.mfa_verified),
             "provider": provider,
         },
     )
@@ -220,7 +250,8 @@ class AuthService:
                         "mfa_token": challenge_token,
                     },
                 )
-            if not user.mfa_secret or not verify_totp_code(user.mfa_secret, req.mfa_code):
+            active_secret = decrypt_mfa_secret(user.mfa_secret)
+            if not active_secret or not verify_totp_code(active_secret, req.mfa_code):
                 rate_limiter.record_login_failure(lock_key)
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
@@ -246,7 +277,7 @@ class AuthService:
         ip_address: Optional[str] = None,
         user_agent: Optional[str] = None,
     ) -> TokenResponse:
-        """Complete an MFA login challenge with a 6-digit TOTP code."""
+        """Complete an MFA login challenge with a 6-digit TOTP code and brute-force lockout."""
         payload = decode_mfa_challenge_token(mfa_token)
         if not payload or not payload.get("sub"):
             raise HTTPException(
@@ -254,8 +285,18 @@ class AuthService:
                 detail="Invalid or expired MFA challenge token.",
             )
 
+        user_id = int(payload["sub"])
+        lock_key = f"mfa_challenge:{ip_address or 'unknown'}:{user_id}"
+        locked, retry_after = rate_limiter.is_login_locked(lock_key)
+        if locked:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed MFA verification attempts. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
         user = db.execute(
-            select(User).where(User.id == int(payload["sub"]))
+            select(User).where(User.id == user_id)
         ).scalar_one_or_none()
         if not user or user.account_status == AccountStatus.SUSPENDED:
             raise HTTPException(
@@ -263,12 +304,15 @@ class AuthService:
                 detail="Account unavailable or suspended.",
             )
 
-        if not user.mfa_enabled or not user.mfa_secret or not verify_totp_code(user.mfa_secret, code):
+        active_secret = decrypt_mfa_secret(user.mfa_secret)
+        if not user.mfa_enabled or not active_secret or not verify_totp_code(active_secret, code):
+            rate_limiter.record_login_failure(lock_key)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid MFA verification code.",
             )
 
+        rate_limiter.clear_login_failures(lock_key)
         return _issue_session_and_tokens(
             db,
             user,
@@ -279,47 +323,221 @@ class AuthService:
         )
 
     @staticmethod
-    def setup_mfa(db: Session, user: User) -> tuple[str, str]:
-        """Generate and stage a TOTP secret for the user (not active until verified)."""
-        secret = generate_totp_secret()
-        user.mfa_secret = secret
-        user.mfa_enabled = False
+    def setup_mfa(
+        db: Session,
+        user: User,
+        current_password: Optional[str] = None,
+        current_code: Optional[str] = None,
+        ip_address: Optional[str] = None,
+        request_id: Optional[str] = None,
+    ) -> tuple[str, str]:
+        """
+        Stage a new TOTP secret in `pending_mfa_secret` with a 15-minute expiry.
+        NEVER disables or overwrites an already-active `mfa_secret`.
+        If MFA is already enabled, requires reauthentication (`current_password`) AND
+        verification of the existing MFA factor (`current_code`) before staging replacement.
+        """
+        stmt = select(User).where(User.id == user.id)
+        if db.bind and db.bind.dialect.name == "postgresql":
+            stmt = stmt.with_for_update()
+        locked_user = db.execute(stmt).scalar_one()
+
+        is_replacement = bool(locked_user.mfa_enabled)
+        if is_replacement:
+            if not current_password or not current_code:
+                _record_security_audit(
+                    db,
+                    locked_user.id,
+                    "mfa_setup_denied",
+                    "Attempted to replace active MFA without current password and TOTP verification.",
+                    ip_address=ip_address,
+                    request_id=request_id,
+                )
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="MFA is already active. Current password and active TOTP code are required to replace MFA.",
+                )
+            if not verify_password(current_password, locked_user.password_hash):
+                _record_security_audit(
+                    db,
+                    locked_user.id,
+                    "mfa_setup_denied",
+                    "Active MFA replacement denied due to invalid current password.",
+                    ip_address=ip_address,
+                    request_id=request_id,
+                )
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Current password is incorrect.",
+                )
+            active_secret = decrypt_mfa_secret(locked_user.mfa_secret)
+            if not active_secret or not verify_totp_code(active_secret, current_code):
+                _record_security_audit(
+                    db,
+                    locked_user.id,
+                    "mfa_setup_denied",
+                    "Active MFA replacement denied due to invalid existing TOTP code.",
+                    ip_address=ip_address,
+                    request_id=request_id,
+                )
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Invalid active MFA verification code.",
+                )
+
+        now = datetime.now(timezone.utc)
+        plain_secret = generate_totp_secret()
+        locked_user.pending_mfa_secret = encrypt_mfa_secret(plain_secret)
+        locked_user.pending_mfa_expires_at = now + timedelta(minutes=MFA_PENDING_EXPIRE_MINUTES)
+        _record_security_audit(
+            db,
+            locked_user.id,
+            "mfa_replacement_initiated" if is_replacement else "mfa_setup_initiated",
+            "Staged pending TOTP secret (active MFA unchanged until verified).",
+            ip_address=ip_address,
+            request_id=request_id,
+        )
         db.commit()
-        uri = get_totp_provisioning_uri(secret, user.email)
-        return secret, uri
+        uri = get_totp_provisioning_uri(plain_secret, locked_user.email)
+        return plain_secret, uri
 
     @staticmethod
-    def enable_mfa(db: Session, user: User, code: str) -> bool:
-        """Verify live TOTP code and activate MFA on the user account."""
-        if not user.mfa_secret:
+    def enable_mfa(
+        db: Session,
+        user: User,
+        code: str,
+        current_session_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+        request_id: Optional[str] = None,
+    ) -> bool:
+        """
+        Verify a live TOTP code against `pending_mfa_secret` and atomically promote it to
+        active `mfa_secret`. Revokes other active sessions so pre-MFA sessions cannot persist.
+        """
+        stmt = select(User).where(User.id == user.id)
+        if db.bind and db.bind.dialect.name == "postgresql":
+            stmt = stmt.with_for_update()
+        locked_user = db.execute(stmt).scalar_one()
+
+        if not locked_user.pending_mfa_secret:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="MFA setup has not been initiated.",
             )
-        if not verify_totp_code(user.mfa_secret, code):
+
+        now = datetime.now(timezone.utc)
+        exp = locked_user.pending_mfa_expires_at
+        if exp is not None:
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp <= now:
+                locked_user.pending_mfa_secret = None
+                locked_user.pending_mfa_expires_at = None
+                _record_security_audit(
+                    db,
+                    locked_user.id,
+                    "mfa_enrollment_expired",
+                    "Pending MFA enrollment expired before verification.",
+                    ip_address=ip_address,
+                    request_id=request_id,
+                )
+                db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="MFA enrollment has expired. Please initiate MFA setup again.",
+                )
+
+        pending_plain = decrypt_mfa_secret(locked_user.pending_mfa_secret)
+        if not pending_plain or not verify_totp_code(pending_plain, code):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid TOTP code. Please verify your authenticator clock and retry.",
             )
-        user.mfa_enabled = True
+
+        was_enabled = bool(locked_user.mfa_enabled)
+        locked_user.mfa_secret = locked_user.pending_mfa_secret
+        locked_user.pending_mfa_secret = None
+        locked_user.pending_mfa_expires_at = None
+        locked_user.mfa_enabled = True
+
+        # Revoke all other active sessions so pre-MFA or stale sessions cannot continue.
+        # On initial enrollment, keep current session mfa_verified=False so admin routes
+        # require an explicit MFA login challenge.
+        other_sessions = db.execute(
+            select(UserSession).where(
+                UserSession.user_id == locked_user.id,
+                UserSession.revoked_at.is_(None),
+            )
+        ).scalars().all()
+        for sess in other_sessions:
+            if current_session_id is not None and sess.id == current_session_id:
+                if not was_enabled:
+                    sess.mfa_verified = False
+                continue
+            sess.revoked_at = now
+
+        _record_security_audit(
+            db,
+            locked_user.id,
+            "mfa_replaced" if was_enabled else "mfa_enabled",
+            "Verified TOTP enrollment and promoted pending secret to active MFA.",
+            ip_address=ip_address,
+            request_id=request_id,
+        )
         db.commit()
         return True
 
     @staticmethod
-    def disable_mfa(db: Session, user: User, current_password: str, code: str) -> bool:
+    def disable_mfa(
+        db: Session,
+        user: User,
+        current_password: str,
+        code: str,
+        current_session_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+        request_id: Optional[str] = None,
+    ) -> bool:
         """Disable MFA after validating both password and live TOTP code."""
         if not verify_password(current_password, user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect.",
             )
-        if not user.mfa_enabled or not user.mfa_secret or not verify_totp_code(user.mfa_secret, code):
+        active_secret = decrypt_mfa_secret(user.mfa_secret)
+        if not user.mfa_enabled or not active_secret or not verify_totp_code(active_secret, code):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid MFA verification code.",
             )
+        now = datetime.now(timezone.utc)
         user.mfa_enabled = False
         user.mfa_secret = None
+        user.pending_mfa_secret = None
+        user.pending_mfa_expires_at = None
+
+        # Downgrade current session and revoke all other sessions on MFA removal
+        sessions = db.execute(
+            select(UserSession).where(
+                UserSession.user_id == user.id,
+                UserSession.revoked_at.is_(None),
+            )
+        ).scalars().all()
+        for sess in sessions:
+            sess.mfa_verified = False
+            if current_session_id is None or sess.id != current_session_id:
+                sess.revoked_at = now
+
+        _record_security_audit(
+            db,
+            user.id,
+            "mfa_disabled",
+            "Disabled active TOTP MFA and invalidated other active sessions.",
+            ip_address=ip_address,
+            request_id=request_id,
+        )
         db.commit()
         return True
 
@@ -333,14 +551,15 @@ class AuthService:
         """
         Validate refresh token, detect replay of already-revoked tokens
         (revoking ALL user sessions on replay), rotate into a fresh UserSession,
-        and issue a fresh JWT access token.
+        and issue a fresh JWT access token preserving the session's actual MFA state.
         """
         hashed_refresh = hash_token(raw_refresh_token)
         now = datetime.now(timezone.utc)
 
-        session = db.execute(
-            select(UserSession).where(UserSession.refresh_token_hash == hashed_refresh)
-        ).scalar_one_or_none()
+        stmt = select(UserSession).where(UserSession.refresh_token_hash == hashed_refresh)
+        if db.bind and db.bind.dialect.name == "postgresql":
+            stmt = stmt.with_for_update()
+        session = db.execute(stmt).scalar_one_or_none()
 
         if not session:
             raise HTTPException(
@@ -380,6 +599,9 @@ class AuthService:
                 detail="User account is inactive or suspended.",
             )
 
+        # Preserve actual session-level MFA verification; NEVER elevate from user.mfa_enabled.
+        session_mfa_verified = bool(session.mfa_verified) and bool(user.mfa_enabled)
+
         # Rotate by revoking the used session row and creating a fresh one so the
         # old refresh_token_hash remains recorded for replay detection.
         session.revoked_at = now
@@ -390,7 +612,7 @@ class AuthService:
             user,
             ip_address=ip_address or session.ip_address,
             user_agent=user_agent or session.user_agent,
-            mfa_verified=bool(user.mfa_enabled),
+            mfa_verified=session_mfa_verified,
             provider=user.auth_provider or "local",
         )
 

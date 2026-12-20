@@ -73,7 +73,9 @@ class User(Base):
 
     # Multi-Factor Authentication
     mfa_enabled = Column(Boolean, default=False, nullable=False, server_default="false")
-    mfa_secret = Column(String(255), nullable=True)
+    mfa_secret = Column(String(512), nullable=True)
+    pending_mfa_secret = Column(String(512), nullable=True)
+    pending_mfa_expires_at = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(
         DateTime(timezone=True),
@@ -132,6 +134,7 @@ class UserSession(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+    mfa_verified = Column(Boolean, default=False, nullable=False, server_default="false")
     revoked_at = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="sessions")

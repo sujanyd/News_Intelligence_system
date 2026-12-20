@@ -17,32 +17,38 @@ from app.models.user import User, UserRole, AccountStatus, UserSession
 security_scheme = HTTPBearer(auto_error=False)
 
 
-def _ensure_session_active(db: Session, payload: dict) -> bool:
+def _resolve_active_session(db: Session, payload: dict) -> tuple[bool, Optional[UserSession]]:
     """
     If the JWT includes a session ID (`sid`), verify that the corresponding
-    UserSession has not been revoked or expired.
+    UserSession has not been revoked or expired and return it for server-side
+    authorization checks (including session-level MFA verification).
     """
     sid = payload.get("sid")
     if sid is None:
-        return True
+        return True, None
     try:
         sid_int = int(sid)
     except (ValueError, TypeError):
-        return False
+        return False, None
 
     session = db.execute(
         select(UserSession).where(UserSession.id == sid_int)
     ).scalar_one_or_none()
     if not session or session.revoked_at is not None:
-        return False
+        return False, None
     now = datetime.now(timezone.utc)
     exp = session.expires_at
     if exp is not None:
         if exp.tzinfo is None:
             exp = exp.replace(tzinfo=timezone.utc)
         if exp <= now:
-            return False
-    return True
+            return False, None
+    return True, session
+
+
+def _ensure_session_active(db: Session, payload: dict) -> bool:
+    ok, _ = _resolve_active_session(db, payload)
+    return ok
 
 
 def get_current_user_optional(
@@ -100,7 +106,8 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if not _ensure_session_active(db, payload):
+    session_ok, active_session = _resolve_active_session(db, payload)
+    if not session_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session has been revoked or expired. Please sign in again.",
@@ -138,8 +145,12 @@ def get_current_user(
             detail="User account is suspended.",
         )
 
-    # Store decoded token claims on request.state for downstream MFA/audit checks
+    # Store decoded token claims & server-side session state for downstream MFA/audit checks
     request.state.token_payload = payload
+    request.state.session_id = active_session.id if active_session is not None else None
+    request.state.session_mfa_verified = (
+        bool(active_session.mfa_verified) if active_session is not None else None
+    )
     return user
 
 
@@ -149,6 +160,7 @@ def require_admin(
 ) -> User:
     """
     Strict dependency requiring the user to have ADMIN role (and verified MFA if enabled).
+    Verifies BOTH JWT claim and live server-side UserSession.mfa_verified state.
     Raises 403 Forbidden if user is normal USER or MFA has not been satisfied.
     """
     if current_user.role != UserRole.ADMIN and str(current_user.role) != "ADMIN":
@@ -158,11 +170,14 @@ def require_admin(
         )
 
     payload = getattr(request.state, "token_payload", {}) or {}
-    if current_user.mfa_enabled and not payload.get("mfa_verified", False):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator MFA verification required.",
-        )
+    if current_user.mfa_enabled:
+        token_mfa = bool(payload.get("mfa_verified", False))
+        session_mfa = getattr(request.state, "session_mfa_verified", None)
+        if not token_mfa or (session_mfa is False):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator MFA verification required.",
+            )
     return current_user
 
 
@@ -170,7 +185,19 @@ def require_admin_for_ops(
     admin: User = Depends(require_admin),
 ) -> User:
     """
-    Administrative guard for operational write routes (news source mutations,
-    manual ingestion runs, scheduler triggers). Enforced unconditionally at runtime.
+    Administrative guard for operational corpus-write routes (news source mutations,
+    manual ingestion runs, scheduler triggers, direct article/story/event creation,
+    and batch embedding generation). Enforced unconditionally at runtime.
     """
     return admin
+
+
+def require_user_for_ops(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """
+    Authenticated user guard for user-triggered write/analysis endpoints
+    (comparisons, report generation, matching, extraction, tone/political/AI analysis).
+    Enforced unconditionally at runtime; requires a valid active session.
+    """
+    return current_user

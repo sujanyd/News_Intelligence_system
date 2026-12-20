@@ -124,6 +124,7 @@ def create_mfa_challenge_token(user_id: int, provider: str = "local") -> str:
         "sub": str(user_id),
         "type": "mfa_challenge",
         "provider": provider,
+        "jti": secrets.token_urlsafe(16),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=5)).timestamp()),
     }
@@ -153,6 +154,72 @@ def decode_mfa_challenge_token(token: str) -> Optional[dict[str, Any]]:
 # ==============================================================================
 # RFC 6238 TOTP Multi-Factor Authentication (stdlib HMAC-SHA1)
 # ==============================================================================
+
+_MFA_ENC_PREFIX = "enc:v1:"
+
+
+def _derive_mfa_keys() -> tuple[bytes, bytes]:
+    """Derive independent 256-bit encryption and MAC keys from JWT_SECRET_KEY."""
+    secret_bytes = settings.JWT_SECRET_KEY.encode("utf-8")
+    enc_key = hmac.new(secret_bytes, b"parallax-mfa-enc-v1", hashlib.sha256).digest()
+    mac_key = hmac.new(secret_bytes, b"parallax-mfa-mac-v1", hashlib.sha256).digest()
+    return enc_key, mac_key
+
+
+def _mfa_keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    """Generate a deterministic HMAC-SHA256 counter-mode keystream."""
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        block = hmac.new(enc_key, nonce + struct.pack(">I", counter), hashlib.sha256).digest()
+        out.extend(block)
+        counter += 1
+    return bytes(out[:length])
+
+
+def encrypt_mfa_secret(plain_secret: str) -> str:
+    """
+    Encrypt a Base32 TOTP secret at rest using stdlib Encrypt-then-MAC
+    (128-bit random nonce + HMAC-SHA256 CTR stream + HMAC-SHA256 authentication tag).
+    """
+    if not plain_secret:
+        raise ValueError("MFA secret cannot be empty.")
+    if plain_secret.startswith(_MFA_ENC_PREFIX):
+        return plain_secret
+    enc_key, mac_key = _derive_mfa_keys()
+    nonce = secrets.token_bytes(16)
+    pt = plain_secret.encode("utf-8")
+    ks = _mfa_keystream(enc_key, nonce, len(pt))
+    ct = bytes(a ^ b for a, b in zip(pt, ks))
+    tag = hmac.new(mac_key, b"v1" + nonce + ct, hashlib.sha256).digest()
+    token = base64.urlsafe_b64encode(nonce + ct + tag).decode("ascii")
+    return f"{_MFA_ENC_PREFIX}{token}"
+
+
+def decrypt_mfa_secret(stored_secret: Optional[str]) -> Optional[str]:
+    """
+    Decrypt a stored MFA secret after verifying its HMAC-SHA256 authentication tag.
+    Supports both encrypted (`enc:v1:...`) and legacy plaintext Base32 secrets seamlessly.
+    """
+    if not stored_secret:
+        return None
+    if stored_secret.startswith(_MFA_ENC_PREFIX):
+        try:
+            raw = base64.urlsafe_b64decode(stored_secret[len(_MFA_ENC_PREFIX):].encode("ascii"))
+            if len(raw) < 16 + 32 + 1:
+                return None
+            nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
+            enc_key, mac_key = _derive_mfa_keys()
+            expected_tag = hmac.new(mac_key, b"v1" + nonce + ct, hashlib.sha256).digest()
+            if not hmac.compare_digest(tag, expected_tag):
+                return None
+            ks = _mfa_keystream(enc_key, nonce, len(ct))
+            pt = bytes(a ^ b for a, b in zip(ct, ks))
+            return pt.decode("utf-8")
+        except Exception:
+            return None
+    return stored_secret
+
 
 def generate_totp_secret(nbytes: int = 20) -> str:
     """Generate a random Base32-encoded TOTP shared secret (160 bits)."""
