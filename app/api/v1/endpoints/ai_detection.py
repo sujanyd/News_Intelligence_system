@@ -14,6 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.deps import require_user_for_ops
+from app.models.user import User
 from app.schemas.ai_detection import (
     AIDetectionResponse,
     AnalyzeAIDetectionRequest,
@@ -73,6 +75,7 @@ def analyze_article_ai_detection_endpoint(
     article_id: int,
     request: AnalyzeAIDetectionRequest = AnalyzeAIDetectionRequest(),
     db: Session = Depends(get_db),
+    _user: User = Depends(require_user_for_ops),
 ):
     service = get_ai_detection_service()
     try:

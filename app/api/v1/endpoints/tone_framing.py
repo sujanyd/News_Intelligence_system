@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.api.deps import get_current_user_optional
+from app.api.deps import require_user_for_ops
 from app.core.rate_limit import check_and_log_ai_usage
 from app.models.article import Article
 from app.models.user import User
@@ -70,14 +70,14 @@ def analyze_tone_and_framing(
     article_id: int,
     payload: Optional[AnalyzeToneFramingRequest] = None,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_user_for_ops),
 ):
     check_and_log_ai_usage(
         db=db,
         operation_type="tone_framing_analysis",
         provider="local",
         model="parallax-tone-framing-v1",
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id if current_user and current_user.id else None,
         estimated_cost=0.0,
     )
     service = get_tone_framing_service()

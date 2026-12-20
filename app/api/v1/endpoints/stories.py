@@ -18,7 +18,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops
 from app.models.article import Article
+from app.models.user import User
 from app.models.event import Event
 from app.models.story import Story
 from app.schemas.article import ArticleSummaryResponse
@@ -84,6 +86,7 @@ def list_stories(
 def create_story(
     payload: StoryCreate,
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ):
     story = Story(title=payload.title)
     db.add(story)
@@ -256,6 +259,7 @@ def get_story_articles(
 def group_article_endpoint(
     payload: GroupArticleRequest,
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ):
     service = get_grouping_service()
     try:
@@ -283,6 +287,7 @@ def group_article_endpoint(
 def batch_group_articles(
     limit: int = Query(50, ge=1, le=200, description="Max ungrouped articles to process"),
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ):
     service = get_grouping_service()
     try:

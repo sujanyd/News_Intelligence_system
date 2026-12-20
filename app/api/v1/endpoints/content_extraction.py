@@ -16,6 +16,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.session import get_db
+from app.api.deps import require_user_for_ops
+from app.models.user import User
 from app.models.analysis_entity import AnalysisEntity
 from app.models.analysis_fact import AnalysisFact
 from app.models.analysis_quote import AnalysisQuote
@@ -106,6 +108,7 @@ def trigger_article_content_extraction(
     article_id: int,
     payload: Optional[ExtractContentRequest] = None,
     db: Session = Depends(get_db),
+    _user: User = Depends(require_user_for_ops),
 ):
     service = get_content_extraction_service()
     force_reanalyze = payload.force_reanalyze if payload else False

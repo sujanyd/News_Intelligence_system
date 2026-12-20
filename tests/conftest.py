@@ -16,7 +16,7 @@ from app.main import app
 from app.models import Base
 from app.models.user import User, UserRole, AccountStatus
 from app.db.session import get_db
-from app.api.deps import require_admin_for_ops
+from app.api.deps import require_admin_for_ops, require_user_for_ops
 from app.core.rate_limit import rate_limiter
 from app.services.vector_db import (
     VectorDatabaseService,
@@ -116,6 +116,7 @@ def client(db_session):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin_for_ops] = _legacy_ops_admin
+    app.dependency_overrides[require_user_for_ops] = _legacy_ops_admin
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

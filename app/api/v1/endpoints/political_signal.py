@@ -15,6 +15,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.deps import require_user_for_ops
+from app.models.user import User
 from app.models.article import Article
 from app.schemas.political_signal import (
     AnalyzePoliticalSignalsRequest,
@@ -76,6 +78,7 @@ def analyze_article_political_signals_endpoint(
     article_id: int,
     request: AnalyzePoliticalSignalsRequest = AnalyzePoliticalSignalsRequest(),
     db: Session = Depends(get_db),
+    _user: User = Depends(require_user_for_ops),
 ):
     service = get_political_signal_service()
     try:

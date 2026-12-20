@@ -15,7 +15,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops
 from app.models.article import Article
+from app.models.user import User
 from app.models.event import Event
 from app.models.story import Story
 from app.schemas.article import ArticleSummaryResponse
@@ -72,6 +74,7 @@ def list_events(
 def create_event(
     payload: EventCreate,
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ):
     story = db.query(Story).filter(Story.id == payload.story_id).first()
     if not story:

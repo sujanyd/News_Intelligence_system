@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops
 from app.models.article import Article
+from app.models.user import User
 from app.models.news_source import NewsSource
 from app.models.event import Event
 from app.schemas.article import (
@@ -102,6 +104,7 @@ def get_article(
 def create_article(
     article_in: ArticleCreate,
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ) -> Article:
     """
     Create an article record. Validates that the publishing source exists,

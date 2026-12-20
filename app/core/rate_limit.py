@@ -113,6 +113,24 @@ _AI_RATE_MARKERS = (
     "/ai-detection/analyze",
     "/extract",
     "/reports/generate",
+    "/match",
+    "/detect-duplicates",
+    "/comparisons",
+    "/stories/group",
+)
+
+_AI_LAZY_GET_MARKERS = (
+    "/extraction",
+    "/topics",
+    "/entities",
+    "/facts",
+    "/quotes",
+    "/tone-framing",
+    "/tone",
+    "/political-signals",
+    "/political-entities",
+    "/political-evidence",
+    "/ai-detection",
 )
 
 
@@ -156,6 +174,18 @@ async def rate_limit_middleware(request: Request, call_next):
             return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 content={"detail": "Analysis rate limit exceeded. Please retry shortly."},
+                headers={"Retry-After": str(retry_after)},
+            )
+    elif any(marker in path for marker in _AI_LAZY_GET_MARKERS) and request.method == "GET":
+        allowed, retry_after = rate_limiter.check_rate_limit(
+            f"ai_get:{client_ip}",
+            limit=settings.API_RATE_LIMIT_PER_MINUTE,
+            window_seconds=60,
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={"detail": "Too many analysis requests. Please retry shortly."},
                 headers={"Retry-After": str(retry_after)},
             )
 

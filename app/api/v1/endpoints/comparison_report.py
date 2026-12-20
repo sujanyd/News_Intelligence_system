@@ -20,6 +20,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.api.deps import require_admin_for_ops, require_user_for_ops
+from app.models.user import User
 from app.schemas.comparison_report import (
     ComparisonCoverageResponse,
     ComparisonEvidenceResponse,
@@ -59,6 +61,7 @@ duplicate_router = APIRouter()
 def detect_article_duplicates_endpoint(
     article_id: int,
     db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_for_ops),
 ):
     service = get_duplicate_detection_service()
     try:
@@ -87,6 +90,7 @@ def detect_article_duplicates_endpoint(
 def create_comparison_endpoint(
     comparison_in: NewsComparisonCreate,
     db: Session = Depends(get_db),
+    _user: User = Depends(require_user_for_ops),
 ):
     service = get_comparison_service()
     try:
@@ -195,6 +199,7 @@ def get_comparison_coverage_endpoint(
 def generate_report_endpoint(
     report_in: ReportCreateRequest,
     db: Session = Depends(get_db),
+    _user: User = Depends(require_user_for_ops),
 ):
     service = get_report_service()
     try:
