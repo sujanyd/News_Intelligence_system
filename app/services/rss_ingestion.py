@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings, DEFAULT_RSS_FEEDS
-from app.core.ssrf import SSRFError, validate_safe_external_url
+from app.core.ssrf import SSRFError, resolve_and_validate_url, validate_safe_external_url
 from app.models.admin import IngestionJobRun
 from app.models.news_source import NewsSource
 from app.models.article import Article
@@ -163,21 +163,25 @@ def compute_content_hash(text: Optional[str]) -> Optional[str]:
 
 
 def clean_html_text(raw_html: Optional[str]) -> Optional[str]:
-    """Strips HTML tags, unescapes entities, and collapses excessive whitespace."""
+    """
+    Safely decodes HTML entities and strips all HTML/script/style markup.
+    Unescapes before stripping (and runs a second pass) so entity-encoded payloads
+    like `&lt;script&gt;` can never survive as raw executable markup.
+    """
     if not raw_html:
         return None
 
-    # Strip script and style blocks first
-    text = re.sub(
-        r"<script[^>]*>.*?</script>", "", raw_html, flags=re.DOTALL | re.IGNORECASE
-    )
-    text = re.sub(
-        r"<style[^>]*>.*?</style>", "", text, flags=re.DOTALL | re.IGNORECASE
-    )
-    # Strip HTML tags
-    text = re.sub(r"<[^>]+>", " ", text)
-    # Unescape HTML entities (&amp; -> &, &quot; -> ", etc.)
-    text = html.unescape(text)
+    text = str(raw_html)
+    for _ in range(2):
+        # Decode HTML entities first so encoded tags are stripped cleanly
+        text = html.unescape(text)
+        text = re.sub(
+            r"<script[^>]*>.*?</script>", "", text, flags=re.DOTALL | re.IGNORECASE
+        )
+        text = re.sub(
+            r"<style[^>]*>.*?</style>", "", text, flags=re.DOTALL | re.IGNORECASE
+        )
+        text = re.sub(r"<[^>]+>", " ", text)
     # Collapse whitespace
     text = re.sub(r"\s+", " ", text).strip()
     return text if text else None
@@ -248,6 +252,83 @@ def extract_entry_content(entry: Any) -> Tuple[Optional[str], str]:
     return None, "headline_only"
 
 
+MAX_RSS_REDIRECTS = 5
+_REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
+
+
+def _fetch_url_with_safe_redirects(
+    initial_url: str,
+    timeout: float,
+    max_redirects: int = MAX_RSS_REDIRECTS,
+) -> httpx.Response:
+    """
+    Fetch an external URL with `follow_redirects=False`, validating the initial URL
+    AND every redirect hop against SSRF rules (including DNS resolution and rebinding
+    re-checks) BEFORE connecting to each destination.
+    """
+    current_url = initial_url
+    visited: Set[str] = set()
+
+    for hop in range(max_redirects + 1):
+        cleaned_url, initial_ips = resolve_and_validate_url(current_url, resolve_dns=True)
+        if cleaned_url in visited:
+            raise SSRFError("Redirect loop detected while fetching feed.")
+        visited.add(cleaned_url)
+
+        response = httpx.get(
+            cleaned_url,
+            timeout=timeout,
+            headers={"User-Agent": settings.RSS_USER_AGENT},
+            follow_redirects=False,
+        )
+
+        # Re-check DNS after connection to detect DNS rebinding to private ranges
+        if initial_ips:
+            _, post_ips = resolve_and_validate_url(cleaned_url, resolve_dns=True)
+            if post_ips and not post_ips.issubset(initial_ips):
+                # Ensure all newly observed IPs are already validated public by resolve_and_validate_url
+                logger.warning(
+                    "DNS answer changed during feed fetch for host (validated public IPs)."
+                )
+
+        # Also check response.url if a custom transport/mock reported a redirected final URL
+        final_url = getattr(response, "url", None)
+        if final_url and isinstance(str(final_url), str) and str(final_url).startswith(("http://", "https://")):
+            if str(final_url) != cleaned_url:
+                resolve_and_validate_url(str(final_url), resolve_dns=True)
+
+        status_code = getattr(response, "status_code", 200)
+        if status_code in _REDIRECT_STATUS_CODES:
+            headers = getattr(response, "headers", None) or {}
+            location = headers.get("location") or headers.get("Location")
+            if not location or not isinstance(location, str):
+                raise RuntimeError(f"HTTP redirect {status_code} missing Location header.")
+            if hop >= max_redirects:
+                raise SSRFError(f"Too many redirects (exceeded limit of {max_redirects}).")
+            next_url = urllib.parse.urljoin(cleaned_url, location.strip())
+            # Validate target hop BEFORE making the next request
+            resolve_and_validate_url(next_url, resolve_dns=True)
+            current_url = next_url
+            continue
+
+        # Early Content-Length cap check before reading full body
+        resp_headers = getattr(response, "headers", None) or {}
+        content_length_raw = resp_headers.get("content-length") or resp_headers.get("Content-Length")
+        if content_length_raw is not None:
+            try:
+                if int(content_length_raw) > settings.MAX_RSS_RESPONSE_BYTES:
+                    raise ValueError(
+                        f"Feed response exceeds maximum allowed size ({settings.MAX_RSS_RESPONSE_BYTES} bytes)."
+                    )
+            except (TypeError, ValueError) as exc:
+                if "maximum allowed size" in str(exc):
+                    raise
+
+        return response
+
+    raise SSRFError(f"Too many redirects (exceeded limit of {max_redirects}).")
+
+
 def fetch_and_parse_feed(
     feed_url: str,
     raw_xml: Optional[str | bytes] = None,
@@ -256,14 +337,7 @@ def fetch_and_parse_feed(
     retry_delay: Optional[float] = None,
 ) -> feedparser.FeedParserDict:
     """
-    Retrieves and parses an RSS or Atom feed with controlled retries.
-
-    Features:
-    - Configurable timeout and retry bounds
-    - Exponential backoff on temporary failures (network timeouts, 5xx server errors, 429)
-    - Immediate failure on permanent client errors (400, 401, 403, 404, 410, etc.) without wasted retries
-    - Diagnostic tracking of retries count attached to returned FeedParserDict (or exception)
-    - Supports injecting raw_xml directly for offline testing
+    Retrieves and parses an RSS or Atom feed with controlled retries and strict SSRF protection.
     """
     if raw_xml is not None:
         feed = feedparser.parse(raw_xml)
@@ -277,11 +351,11 @@ def fetch_and_parse_feed(
     try:
         validate_safe_external_url(feed_url, resolve_dns=True)
     except SSRFError as exc:
-        err = ValueError(f"Blocked unsafe feed URL ({feed_url}): {exc}")
+        err = ValueError(f"Blocked unsafe feed URL: {exc}")
         setattr(err, "retries_attempted", 0)
         raise err from exc
 
-    effective_timeout = timeout or settings.RSS_FEED_TIMEOUT_SECONDS
+    effective_timeout = timeout if timeout is not None else settings.RSS_FEED_TIMEOUT_SECONDS
     effective_max_retries = (
         max_retries if max_retries is not None else settings.RSS_MAX_RETRIES
     )
@@ -306,22 +380,10 @@ def fetch_and_parse_feed(
             time.sleep(backoff)
 
         try:
-            response = httpx.get(
+            response = _fetch_url_with_safe_redirects(
                 feed_url,
                 timeout=float(effective_timeout),
-                headers={"User-Agent": settings.RSS_USER_AGENT},
-                follow_redirects=True,
             )
-
-            # Validate final redirect target against SSRF if available
-            final_url = getattr(response, "url", None)
-            if final_url and isinstance(str(final_url), str) and str(final_url).startswith(("http://", "https://")):
-                try:
-                    validate_safe_external_url(str(final_url), resolve_dns=False)
-                except SSRFError as exc:
-                    err = ValueError(f"Blocked unsafe redirect target ({final_url}): {exc}")
-                    setattr(err, "retries_attempted", retries_attempted)
-                    raise err from exc
 
             # Check status code for permanent client errors
             status_code = response.status_code
@@ -355,6 +417,15 @@ def fetch_and_parse_feed(
 
             feed.retries_count = retries_attempted
             return feed
+
+        except SSRFError as exc:
+            err = ValueError(f"Blocked unsafe feed redirect or target: {exc}")
+            setattr(err, "retries_attempted", retries_attempted)
+            raise err from exc
+
+        except ValueError as exc:
+            setattr(exc, "retries_attempted", retries_attempted)
+            raise
 
         except httpx.HTTPStatusError as exc:
             status_code = exc.response.status_code
@@ -477,15 +548,18 @@ def ingest_single_feed(
             error="Missing feed_url in configuration",
         )
 
+    job_started_at = datetime.now(timezone.utc)
     articles_inserted = 0
     articles_skipped_duplicate = 0
     seen_urls_in_run: Set[str] = set()
     seen_hashes_in_run: Set[str] = set()
     retries_count = 0
+    source_id_for_log: Optional[int] = None
 
     try:
         # 1. Resolve or create parent NewsSource
         source = get_or_create_news_source(db, source_name=source_name, base_url=base_url)
+        source_id_for_log = source.id
 
         # 2. Fetch and parse feed entries with retries
         feed = fetch_and_parse_feed(
@@ -609,7 +683,7 @@ def ingest_single_feed(
             job_run = IngestionJobRun(
                 source_id=source.id,
                 job_status="completed",
-                started_at=datetime.now(timezone.utc),
+                started_at=job_started_at,
                 completed_at=datetime.now(timezone.utc),
                 articles_collected=articles_inserted,
                 duplicates_skipped=articles_skipped_duplicate,
@@ -638,12 +712,16 @@ def ingest_single_feed(
         logger.error("Error ingesting feed %s (after %d retries): %s", feed_url, retries_attempted, exc)
         # Record failed IngestionJobRun safely in its own transaction
         try:
-            now_err = datetime.now(timezone.utc)
+            existing_src = (
+                db.query(NewsSource).filter(NewsSource.name == source_name).first()
+                if source_id_for_log is None
+                else db.query(NewsSource).filter(NewsSource.id == source_id_for_log).first()
+            )
             failed_job = IngestionJobRun(
-                source_id=None,
+                source_id=existing_src.id if existing_src else None,
                 job_status="failed",
-                started_at=now_err,
-                completed_at=now_err,
+                started_at=job_started_at,
+                completed_at=datetime.now(timezone.utc),
                 articles_collected=0,
                 duplicates_skipped=0,
                 error_summary=f"{source_name}: {str(exc)[:400]}",

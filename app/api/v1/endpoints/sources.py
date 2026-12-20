@@ -87,7 +87,7 @@ def create_source(
     Create a new news source (Admin only). Validates URL against SSRF and enforces uniqueness.
     """
     try:
-        validate_safe_external_url(str(source_in.base_url), resolve_dns=False)
+        validate_safe_external_url(str(source_in.base_url), resolve_dns=True)
     except SSRFError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

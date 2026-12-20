@@ -16,9 +16,12 @@ Responsible for:
 """
 
 from datetime import datetime, timezone
+import html
+from html.parser import HTMLParser
 import json
 import logging
 from typing import Any, Dict, List, Optional
+import urllib.parse
 
 from sqlalchemy.orm import Session, joinedload
 
@@ -29,6 +32,87 @@ from app.schemas.comparison_report import ReportResponse
 from app.services.comparison import get_comparison_service
 
 logger = logging.getLogger(__name__)
+
+_SAFE_HTML_TAGS = frozenset({"p", "strong", "em", "b", "i", "ul", "ol", "li", "br"})
+_ALLOWED_LINK_SCHEMES = frozenset({"http", "https"})
+
+
+def escape_html_text(value: Any) -> str:
+    """Context-safe HTML escaping for untrusted text and attribute values."""
+    if value is None:
+        return ""
+    return html.escape(str(value), quote=True)
+
+
+def sanitize_safe_url(url: Optional[str]) -> Optional[str]:
+    """
+    Validate URL scheme against an explicit HTTP/HTTPS allowlist.
+    Rejects javascript:, data:, vbscript:, file:, and control-character URLs.
+    """
+    if not url or not isinstance(url, str):
+        return None
+    cleaned = url.strip()
+    if any(ord(ch) < 32 for ch in cleaned):
+        return None
+    parsed = urllib.parse.urlsplit(cleaned)
+    if (parsed.scheme or "").lower() not in _ALLOWED_LINK_SCHEMES:
+        return None
+    if not parsed.netloc:
+        return None
+    return cleaned
+
+
+class _AllowlistHTMLSanitizer(HTMLParser):
+    """Restrictive HTML allowlist sanitizer stripping all attributes, scripts, styles, and unsafe tags."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: List[str] = []
+        self._skip_depth: int = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "iframe", "object", "embed", "svg", "math"):
+            self._skip_depth += 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t in _SAFE_HTML_TAGS:
+            self._parts.append(f"<{t}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("script", "style", "iframe", "object", "embed", "svg", "math"):
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t in _SAFE_HTML_TAGS and t != "br":
+            self._parts.append(f"</{t}>")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            self._parts.append(html.escape(data, quote=True))
+
+    def get_html(self) -> str:
+        return "".join(self._parts)
+
+
+def sanitize_rich_html(raw_html: Optional[str]) -> str:
+    """Sanitize explicitly permitted rich HTML using a strict zero-attribute allowlist."""
+    if not raw_html:
+        return ""
+    parser = _AllowlistHTMLSanitizer()
+    parser.feed(str(raw_html))
+    parser.close()
+    return parser.get_html()
+
+
+def _fmt_float(val: Optional[float], fmt: str = ".2f", fallback: str = "N/A") -> str:
+    if val is None:
+        return fallback
+    return format(float(val), fmt)
 
 
 class ReportGenerationService:
@@ -133,25 +217,78 @@ class ReportGenerationService:
             content_str = json.dumps(content_dict, indent=2)
 
         elif report_format == "html":
-            article_items = "".join(f"<li><strong>{a.source_name}</strong>: {a.title}</li>" for a in detail.articles)
-            evidence_items = "".join(f"<li><em>{e.evidence_type}</em>: {e.content}</li>" for e in detail.evidences)
+            article_parts: List[str] = []
+            for a in detail.articles:
+                safe_src = escape_html_text(a.source_name or "Outlet")
+                safe_title = escape_html_text(a.title)
+                safe_url = sanitize_safe_url(a.url)
+                if safe_url:
+                    href = escape_html_text(safe_url)
+                    article_parts.append(
+                        f'<li><strong>{safe_src}</strong>: '
+                        f'<a href="{href}" rel="noopener noreferrer" target="_blank">{safe_title}</a></li>'
+                    )
+                else:
+                    article_parts.append(f"<li><strong>{safe_src}</strong>: {safe_title}</li>")
+            article_items = "".join(article_parts)
+
+            coverage_rows = "".join(
+                "<tr>"
+                f"<td>{escape_html_text(cov.source_name or 'N/A')}</td>"
+                f"<td><code>{escape_html_text(cov.primary_frame)}</code></td>"
+                f"<td>{escape_html_text(_fmt_float(cov.tone_score, '+.2f'))}</td>"
+                f"<td>{escape_html_text(_fmt_float(cov.coverage_score, '.2f'))}</td>"
+                f"<td>{escape_html_text(cov.omitted_topics or 'None')}</td>"
+                "</tr>"
+                for cov in detail.coverages
+            )
+            evidence_items = "".join(
+                f"<li><em>{escape_html_text(e.evidence_type)}</em> "
+                f"({escape_html_text(e.claim_or_topic)}): {escape_html_text(e.content)}</li>"
+                for e in detail.evidences
+            )
+            political_items = "".join(
+                f"<li><strong>{escape_html_text(ps.source_name or 'Outlet')}</strong>: "
+                f"Leaning <code>{escape_html_text(ps.political_leaning)}</code> "
+                f"(Slant: {escape_html_text(_fmt_float(ps.slant_score, '+.2f'))}, "
+                f"Partisanship: {escape_html_text(_fmt_float(ps.partisanship_score, '.2f'))}) — "
+                f"{escape_html_text(ps.signal_description)}</li>"
+                for ps in detail.political_signals
+            )
+            ai_items = "".join(
+                f"<li><strong>{escape_html_text(a.source_name or 'Outlet')}</strong>: "
+                f"Estimated AI Likelihood <code>{escape_html_text(_fmt_float(ai_by_art_id[a.id].ai_likelihood, '.0%'))}</code> "
+                f"(Confidence: {escape_html_text(_fmt_float(ai_by_art_id[a.id].confidence_score, '.2f'))}, "
+                f"Flagged: {escape_html_text(ai_by_art_id[a.id].is_flagged_for_review)})</li>"
+                for a in detail.articles
+                if a.id in ai_by_art_id
+            )
             content_str = f"""<div class="news-intelligence-report">
-<h1>{report_title}</h1>
-<p class="summary">{summary}</p>
+<h1>{escape_html_text(report_title)}</h1>
+<p class="summary">{escape_html_text(summary)}</p>
 <h2>Compared Outlets</h2>
 <ul>{article_items}</ul>
-<h2>Key Framing & Tone Evidence</h2>
+<h2>Coverage &amp; Framing Overview</h2>
+<table><thead><tr><th>Source</th><th>Frame</th><th>Tone</th><th>Coverage</th><th>Omissions</th></tr></thead><tbody>{coverage_rows}</tbody></table>
+<h2>Key Framing &amp; Tone Evidence</h2>
 <ul>{evidence_items}</ul>
+<h2>Political Presentation Signals</h2>
+<ul>{political_items}</ul>
+<h2>AI-Generated Text Likelihood Estimates</h2>
+<ul>{ai_items}</ul>
 <h2>Methodological Limitations</h2>
 <p>Analytical outputs are observational estimates based on textual evidence, not established objective truth.</p>
 </div>"""
 
         else:
             # Default Markdown format
-            article_lines = "\n".join(
-                f"- **{a.source_name or 'Outlet'}**: [{a.title}]({a.url}) (Published: {a.published_at or 'N/A'})"
-                for a in detail.articles
-            )
+            def _md_article_line(a: Any) -> str:
+                safe_title = str(a.title or "").replace("[", "\\[").replace("]", "\\]")
+                safe_url = sanitize_safe_url(a.url)
+                label = f"[{safe_title}]({safe_url})" if safe_url else safe_title
+                return f"- **{a.source_name or 'Outlet'}**: {label} (Published: {a.published_at or 'N/A'})"
+
+            article_lines = "\n".join(_md_article_line(a) for a in detail.articles)
 
             coverage_table = (
                 "| Source | Dominant Frame | Tone Score | Coverage Depth | Identified Topic Omissions |\n"
@@ -159,8 +296,8 @@ class ReportGenerationService:
             )
             for cov in detail.coverages:
                 coverage_table += (
-                    f"| {cov.source_name or 'N/A'} | `{cov.primary_frame}` | {cov.tone_score:+.2f} | "
-                    f"{cov.coverage_score:.2f} | {cov.omitted_topics} |\n"
+                    f"| {cov.source_name or 'N/A'} | `{cov.primary_frame}` | {_fmt_float(cov.tone_score, '+.2f')} | "
+                    f"{_fmt_float(cov.coverage_score, '.2f')} | {cov.omitted_topics} |\n"
                 )
 
             evidence_lines = "\n".join(
@@ -170,13 +307,13 @@ class ReportGenerationService:
 
             political_lines = "\n".join(
                 f"- **{ps.source_name or 'Outlet'}**: Leaning `{ps.political_leaning}` "
-                f"(Slant: {ps.slant_score:+.2f}, Partisanship: {ps.partisanship_score:.2f})\n  *{ps.signal_description}*"
+                f"(Slant: {_fmt_float(ps.slant_score, '+.2f')}, Partisanship: {_fmt_float(ps.partisanship_score, '.2f')})\n  *{ps.signal_description}*"
                 for ps in detail.political_signals
             ) or "- No overt partisan presentation detected."
 
             ai_lines = "\n".join(
-                f"- **{a.source_name or 'Outlet'}**: Estimated AI Likelihood `{ai_by_art_id[a.id].ai_likelihood:.0%}` "
-                f"(Confidence: {ai_by_art_id[a.id].confidence_score:.2f}, Flagged for Review: {ai_by_art_id[a.id].is_flagged_for_review})"
+                f"- **{a.source_name or 'Outlet'}**: Estimated AI Likelihood `{_fmt_float(ai_by_art_id[a.id].ai_likelihood, '.0%')}` "
+                f"(Confidence: {_fmt_float(ai_by_art_id[a.id].confidence_score, '.2f')}, Flagged for Review: {ai_by_art_id[a.id].is_flagged_for_review})"
                 for a in detail.articles if a.id in ai_by_art_id
             ) or "- No AI-generated text evaluations recorded for compared articles."
 

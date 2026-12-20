@@ -107,20 +107,21 @@ def strip_markup_and_entities(raw_text: Optional[str]) -> str:
     if not raw_text or not isinstance(raw_text, str):
         return ""
 
-    # Strip script and style blocks if present
-    cleaned = re.sub(r"<script[^>]*>.*?</script>", "", raw_text, flags=re.DOTALL | re.IGNORECASE)
-    cleaned = re.sub(r"<style[^>]*>.*?</style>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = raw_text
+    for _ in range(2):
+        # Decode HTML entities first so encoded tags like &lt;script&gt; are stripped safely
+        cleaned = html.unescape(cleaned)
+        # Strip script and style blocks if present
+        cleaned = re.sub(r"<script[^>]*>.*?</script>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+        cleaned = re.sub(r"<style[^>]*>.*?</style>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
 
-    # Convert block tags to paragraph breaks before stripping
-    cleaned = re.sub(r"</(?:p|div|h[1-6]|tr|article|section)>", "\n\n", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"<(?:br|hr)[^>]*>", "\n", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"</li>", "\n", cleaned, flags=re.IGNORECASE)
+        # Convert block tags to paragraph breaks before stripping
+        cleaned = re.sub(r"</(?:p|div|h[1-6]|tr|article|section)>", "\n\n", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"<(?:br|hr)[^>]*>", "\n", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"</li>", "\n", cleaned, flags=re.IGNORECASE)
 
-    # Strip remaining HTML tags
-    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
-
-    # Decode HTML entities (e.g. &amp; -> &, &#8217; -> ', &quot; -> ")
-    cleaned = html.unescape(cleaned)
+        # Strip remaining HTML tags
+        cleaned = re.sub(r"<[^>]+>", " ", cleaned)
 
     return cleaned
 
