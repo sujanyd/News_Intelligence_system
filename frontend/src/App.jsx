@@ -22,6 +22,7 @@ import { hashToPage, pageToHash } from './utils/pageUrl'
 import './styles/App.css'
 import './styles/refresh.css'
 import './styles/depth.css'
+import './styles/monitoring.css'
 
 /**
  * Root Application Component
@@ -140,7 +141,7 @@ export function App() {
             <main className="main-content" id="main-content-area" ref={mainRef}>
               {/* key: each page (and each visit) fades in on its own */}
               <div key={`${activeTab}-${page.visit}`} className="page-enter">
-                <ErrorBoundary onGoHome={() => navigate('dashboard')}>
+                <ErrorBoundary name={`${activeTab} page`} onGoHome={() => navigate('dashboard')}>
                   {renderActivePage()}
                 </ErrorBoundary>
               </div>

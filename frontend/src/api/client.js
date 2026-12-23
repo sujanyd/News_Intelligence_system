@@ -12,6 +12,7 @@
 
 import { API_BASE_URL, HAS_API_CONFIG, IS_SAME_ORIGIN_API, getApiEndpoint, isTrustedApiOrigin } from './config'
 import { getAuthAccessToken, refreshAuthAccessToken } from './authBridge'
+import { cleanRequestId, createRequestId, reportApiFailure } from '../monitoring/errorReporter'
 
 // Give up if the backend has not answered after 10 seconds
 export const REQUEST_TIMEOUT_MS = 10000
@@ -19,12 +20,16 @@ export const REQUEST_TIMEOUT_MS = 10000
 /**
  * Error thrown for any failed API request.
  * "status" is the HTTP status code (like 404), or null if the server never answered.
+ * "requestId" is the X-Request-ID of the request: quote it to find the same
+ * request in the backend logs and in Admin Portal → Error Monitoring.
  */
 export class ApiError extends Error {
-  constructor(message, status = null) {
+  constructor(message, status = null, { requestId = null, endpoint = null } = {}) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.requestId = requestId
+    this.endpoint = endpoint
   }
 }
 
@@ -89,12 +94,25 @@ export async function apiRequest(
   const targetUrl = buildUrl(path, query)
   const trustedOrigin = isTrustedApiOrigin(targetUrl)
   const accessToken = trustedOrigin ? getAuthAccessToken() : null
+  // One ID per request, sent as X-Request-ID. The backend keeps it (or replaces
+  // an invalid one), so the same ID appears in its logs and error records.
+  const requestId = trustedOrigin ? createRequestId() : null
+
+  // Every failure is thrown as an ApiError; server errors, timeouts and an
+  // unreachable backend are also reported to Error Monitoring.
+  const fail = (message, status, reason, answeredRequestId = requestId) => {
+    if (reason) {
+      reportApiFailure({ endpoint: targetUrl, status, requestId: answeredRequestId, method, message, reason })
+    }
+    return new ApiError(message, status, { requestId: answeredRequestId, endpoint: path })
+  }
 
   const buildFetchOptions = (bearerToken, signal) => {
     const headers = {
       Accept: 'application/json',
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+      ...(requestId ? { 'X-Request-ID': requestId } : {}),
     }
     const opts = {
       method,
@@ -116,12 +134,14 @@ export async function apiRequest(
     response = await fetch(targetUrl, buildFetchOptions(accessToken, controller.signal))
   } catch (error) {
     if (error.name === 'AbortError') {
-      throw new ApiError('The backend took too long to respond. Please try again.')
+      throw fail('The backend took too long to respond. Please try again.', null, 'timeout')
     }
     // fetch() fails like this when the server is off, the address is wrong, or CORS blocks it
     const targetLabel = IS_SAME_ORIGIN_API ? 'the same-origin /api proxy' : API_BASE_URL
-    throw new ApiError(
-      `Could not reach the backend at ${targetLabel}. Check that it is running and allows requests from this site (CORS).`
+    throw fail(
+      `Could not reach the backend at ${targetLabel}. Check that it is running and allows requests from this site (CORS).`,
+      null,
+      'network'
     )
   } finally {
     clearTimeout(timer)
@@ -147,26 +167,38 @@ export async function apiRequest(
     }
   }
 
+  // The backend's ID for this request: from the error body, the response
+  // header (readable on the same origin), or the ID we sent.
+  const answeredRequestId =
+    cleanRequestId(isValidJson && data && typeof data === 'object' ? data.request_id : null) ||
+    cleanRequestId(response.headers?.get?.('X-Request-ID')) ||
+    requestId
+
   // Step 3: an error status (like 404 or 500) is always an error
   if (!response.ok) {
     const detail = isValidJson ? readErrorDetail(data) : null
+    // Only server errors (5xx) are reported: 4xx answers such as "not signed in"
+    // or "not found" are normal answers, not faults.
+    const reason = response.status >= 500 ? 'http' : null
 
     // FastAPI answers exactly "Not Found" when the route itself does not exist
     if (response.status === 404 && detail === 'Not Found') {
-      throw new ApiError(
+      throw fail(
         `The backend has no route ${path} (HTTP 404). It may not be built yet, or VITE_API_PREFIX may be wrong.`,
-        404
+        404,
+        null,
+        answeredRequestId
       )
     }
 
     const message = detail
       ? `${detail} (HTTP ${response.status})`
       : `The backend returned an error (HTTP ${response.status}).`
-    throw new ApiError(message, response.status)
+    throw fail(message, response.status, reason, answeredRequestId)
   }
 
   if (!isValidJson) {
-    throw new ApiError('The backend sent a reply that is not valid JSON.', response.status)
+    throw fail('The backend sent a reply that is not valid JSON.', response.status, 'invalid_json', answeredRequestId)
   }
 
   return data
