@@ -113,6 +113,16 @@ class Settings(BaseSettings):
     AI_DAILY_USER_QUOTA: int = 150
     AI_DAILY_GLOBAL_QUOTA: int = 3000
 
+    # Centralized Error Monitoring & Telemetry Configuration
+    APP_RELEASE: str = ""
+    ERROR_MONITORING_ENABLED: bool = True
+    ERROR_QUEUE_MAXSIZE: int = 1000
+    ERROR_RETENTION_DAYS: int = 30
+    ERROR_ALERT_COOLDOWN_SECONDS: int = 300
+    ERROR_ALERT_WEBHOOK_URL: str = ""
+    TELEMETRY_RATE_LIMIT_PER_MINUTE: int = 30
+    MAX_TELEMETRY_PAYLOAD_BYTES: int = 16384
+
     # Configuration for pydantic-settings
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -120,6 +130,10 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @property
+    def effective_release(self) -> str:
+        return (self.APP_RELEASE or self.VERSION).strip() or "0.1.0"
 
     @property
     def is_production(self) -> bool:

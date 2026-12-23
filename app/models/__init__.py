@@ -64,6 +64,11 @@ from app.models.admin import (
     IngestionJobRun,
     AIUsageLog,
 )
+from app.models.error_monitoring import (
+    ErrorIssue,
+    ErrorOccurrence,
+    ErrorStatusHistory,
+)
 
 __all__ = [
     "Base",
@@ -112,4 +117,8 @@ __all__ = [
     "SystemSetting",
     "IngestionJobRun",
     "AIUsageLog",
+    # Centralized Error Monitoring
+    "ErrorIssue",
+    "ErrorOccurrence",
+    "ErrorStatusHistory",
 ]
