@@ -153,6 +153,14 @@ class StoryEventGroupingService:
                 )
             except Exception as exc:
                 logger.warning("Automated candidate matching failed for article %d: %s", article.id, exc)
+                from app.services.error_monitoring import capture_exception
+                capture_exception(
+                    exc,
+                    service="stories_events",
+                    severity="warning",
+                    error_code="STORY_GROUPING_MATCH_ERROR",
+                    context={"article_id": article.id},
+                )
 
         # -----------------------------------------------------------------------
         # STEP 1: Search for 'SAME' classification with an article that has an event

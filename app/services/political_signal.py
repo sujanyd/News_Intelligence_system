@@ -394,6 +394,9 @@ class PoliticalSignalAnalyzer:
         return signals, metrics
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class PoliticalSignalService:
     """
     High-level business service for analyzing, persisting, and retrieving political signals.
@@ -420,6 +423,7 @@ class PoliticalSignalService:
             description=description or f"Canonical {entity_type.lower()} entity: {name}",
         )
 
+    @capture_service_errors("political_signals", error_code="POLITICAL_SIGNAL_ERROR")
     def analyze_and_store_article_political_signals(
         self,
         db: Session,

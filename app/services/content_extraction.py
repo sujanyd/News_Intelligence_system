@@ -493,6 +493,9 @@ class ArticleContentExtractor:
         return quotes
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class ContentExtractionService:
     """
     Coordinates extraction of topics, entities, facts, and quotes,
@@ -502,6 +505,7 @@ class ContentExtractionService:
     def __init__(self, extractor: Optional[ArticleContentExtractor] = None):
         self.extractor = extractor or ArticleContentExtractor()
 
+    @capture_service_errors("content_extraction", error_code="CONTENT_EXTRACTION_ERROR")
     def extract_and_store_article_content(
         self,
         db: Session,

@@ -710,6 +710,14 @@ def ingest_single_feed(
         db.rollback()
         retries_attempted = getattr(exc, "retries_attempted", retries_count)
         logger.error("Error ingesting feed %s (after %d retries): %s", feed_url, retries_attempted, exc)
+        from app.services.error_monitoring import capture_exception
+        capture_exception(
+            exc,
+            service="rss_ingestion",
+            severity="error",
+            error_code="RSS_FEED_INGESTION_ERROR",
+            context={"source_name": source_name, "feed_url": feed_url, "retries_attempted": retries_attempted},
+        )
         # Record failed IngestionJobRun safely in its own transaction
         try:
             existing_src = (

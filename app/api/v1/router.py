@@ -24,6 +24,7 @@ from app.api.v1.endpoints import (
     auth,
     workspace,
     admin,
+    error_monitoring,
 )
 
 api_v1_router = APIRouter()
@@ -33,6 +34,8 @@ api_v1_router.include_router(health.router)
 api_v1_router.include_router(auth.router)
 api_v1_router.include_router(workspace.router)
 api_v1_router.include_router(admin.router)
+api_v1_router.include_router(error_monitoring.telemetry_router)
+api_v1_router.include_router(error_monitoring.admin_errors_router)
 api_v1_router.include_router(dashboard.router, prefix="/dashboard", tags=["Dashboard Summary"])
 api_v1_router.include_router(sources.router, prefix="/sources", tags=["News Sources"])
 api_v1_router.include_router(articles.router, prefix="/articles", tags=["Articles"])

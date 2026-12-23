@@ -211,6 +211,14 @@ class VectorDatabaseService:
                 target_col,
                 exc,
             )
+            from app.services.error_monitoring import capture_exception
+            capture_exception(
+                exc,
+                service="qdrant",
+                severity="critical",
+                error_code="QDRANT_COLLECTION_ERROR",
+                context={"collection_name": target_col},
+            )
             raise
 
     def store_vector(
@@ -440,6 +448,14 @@ class VectorDatabaseService:
             return results
         except Exception as exc:
             logger.error("Vector search failed on collection '%s': %s", target_col, exc)
+            from app.services.error_monitoring import capture_exception
+            capture_exception(
+                exc,
+                service="qdrant",
+                severity="error",
+                error_code="QDRANT_SEARCH_ERROR",
+                context={"collection_name": target_col},
+            )
             raise
 
     def get_vector_by_id(

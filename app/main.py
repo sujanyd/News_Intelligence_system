@@ -11,18 +11,21 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 import uvicorn
 
 from app.core.config import settings
 from app.core.request_guard import request_guard
 from app.core.rate_limit import rate_limit_middleware
 from app.core.security_headers import security_and_observability_middleware
+from app.core.tracing import configure_structured_logging, ensure_request_id
 from app.api.v1.endpoints import health
 from app.api.v1.router import api_v1_router
 from app.db.session import SessionLocal
 from app.models.article import Article
 from app.models.article_embedding import ArticleEmbedding
 from app.services.embedding import get_embedding_provider
+from app.services.error_monitoring import capture_exception, get_error_pipeline
 from app.services.vector_db import get_vector_db_service
 from app.services.scheduler import get_rss_scheduler
 
@@ -38,6 +41,9 @@ async def lifespan(app: FastAPI):
     Gracefully stops the scheduler on shutdown.
     """
     settings.validate_production_config()
+    configure_structured_logging()
+    error_pipeline = get_error_pipeline()
+    error_pipeline.start()
 
     try:
         db = SessionLocal()
@@ -73,6 +79,7 @@ async def lifespan(app: FastAPI):
 
     # Clean graceful shutdown of background tasks
     await scheduler.stop()
+    error_pipeline.stop(timeout=2.0)
 
 
 def create_application() -> FastAPI:
@@ -110,20 +117,32 @@ def create_application() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Accept", "X-CSRF-Token", "X-Request-ID"],
     )
 
-    # Prevent leaking internal stack traces on unhandled exceptions in production
+    # Centralized unhandled exception capture & safe correlation-ID response
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
-        req_id = getattr(request.state, "request_id", None)
-        logger.exception("Unhandled server exception request_id=%s", req_id)
-        if settings.is_production:
-            return JSONResponse(
-                status_code=500,
-                content={
-                    "detail": "An internal server error occurred.",
-                    "request_id": req_id,
-                },
-            )
-        raise exc
+        req_id = getattr(request.state, "request_id", None) or ensure_request_id(
+            request.headers.get("x-request-id")
+        )
+        svc = "database" if isinstance(exc, SQLAlchemyError) else "api"
+        capture_exception(
+            exc,
+            service=svc,
+            severity="critical",
+            error_code="DATABASE_ERROR" if svc == "database" else "UNHANDLED_SERVER_ERROR",
+            request_id=req_id,
+            http_method=request.method,
+            http_path=request.url.path,
+            http_status=500,
+        )
+        logger.exception("Unhandled server exception request_id=%s service=%s", req_id, svc)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "An internal server error occurred.",
+                "request_id": req_id,
+            },
+            headers={"X-Request-ID": req_id},
+        )
 
     # Health check endpoints (/health, /health/live, /health/ready)
     application.include_router(health.router)

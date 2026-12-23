@@ -166,7 +166,17 @@ def google_auth(
 
     try:
         claims = verify_google_id_token(req.credential, settings.GOOGLE_CLIENT_ID)
-    except Exception:
+    except Exception as exc:
+        from app.services.error_monitoring import capture_exception
+        capture_exception(
+            exc,
+            service="google_oauth",
+            severity="warning",
+            error_code="GOOGLE_ID_TOKEN_INVALID",
+            http_method=request.method,
+            http_path=request.url.path,
+            http_status=401,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or unverified Google ID token.",
@@ -191,6 +201,7 @@ def google_auth(
 @router.post("/google/link", response_model=UserPublicResponse)
 def link_google_account(
     req: GoogleLinkRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -202,7 +213,17 @@ def link_google_account(
         )
     try:
         claims = verify_google_id_token(req.credential, settings.GOOGLE_CLIENT_ID)
-    except Exception:
+    except Exception as exc:
+        from app.services.error_monitoring import capture_exception
+        capture_exception(
+            exc,
+            service="google_oauth",
+            severity="warning",
+            error_code="GOOGLE_ID_TOKEN_INVALID",
+            http_method=request.method,
+            http_path=request.url.path,
+            http_status=401,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or unverified Google ID token.",

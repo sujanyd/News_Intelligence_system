@@ -335,6 +335,9 @@ class ToneAndFramingAnalyzer:
         return signals
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class ToneAndFramingService:
     """
     Coordinates tone and framing analysis, updates ARTICLE_ANALYSIS,
@@ -344,6 +347,7 @@ class ToneAndFramingService:
     def __init__(self, analyzer: Optional[ToneAndFramingAnalyzer] = None):
         self.analyzer = analyzer or ToneAndFramingAnalyzer()
 
+    @capture_service_errors("nlp", error_code="TONE_FRAMING_ERROR")
     def analyze_and_store_tone_and_framing(
         self,
         db: Session,

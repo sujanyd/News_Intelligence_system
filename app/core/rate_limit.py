@@ -152,7 +152,19 @@ async def rate_limit_middleware(request: Request, call_next):
 
     client_ip = _client_identifier(request)
 
-    if any(marker in path for marker in _AUTH_RATE_PATHS) and request.method == "POST":
+    if "/telemetry/frontend-errors" in path and request.method == "POST":
+        allowed, retry_after = rate_limiter.check_rate_limit(
+            f"telemetry:{client_ip}",
+            limit=settings.TELEMETRY_RATE_LIMIT_PER_MINUTE,
+            window_seconds=60,
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={"detail": "Too many telemetry submissions. Please slow down."},
+                headers={"Retry-After": str(retry_after)},
+            )
+    elif any(marker in path for marker in _AUTH_RATE_PATHS) and request.method == "POST":
         allowed, retry_after = rate_limiter.check_rate_limit(
             f"auth:{client_ip}:{path}",
             limit=settings.AUTH_RATE_LIMIT_PER_MINUTE,

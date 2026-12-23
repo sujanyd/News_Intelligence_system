@@ -45,6 +45,9 @@ from app.services.tone_framing import ToneAndFramingAnalyzer
 logger = logging.getLogger(__name__)
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class NewsComparisonService:
     """
     Core service coordinating cross-source news comparison and evidence generation.
@@ -55,6 +58,7 @@ class NewsComparisonService:
         self.content_extractor = ArticleContentExtractor()
         self.political_service = get_political_signal_service()
 
+    @capture_service_errors("comparison", error_code="NEWS_COMPARISON_ERROR")
     def create_or_run_comparison(
         self,
         db: Session,

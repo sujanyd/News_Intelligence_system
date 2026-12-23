@@ -182,6 +182,9 @@ class ClassificationSignals:
     same_story_id: bool
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class ArticleMatchingService:
     """
     Core service that retrieves candidate pairs, computes multiple semantic & factual signals,
@@ -378,6 +381,7 @@ class ArticleMatchingService:
         confidence = min(0.95, 0.60 + 0.40 * (1.0 - composite_similarity))
         return label, composite_similarity, round(confidence, 4), signals
 
+    @capture_service_errors("matching", error_code="ARTICLE_MATCHING_ERROR")
     def match_article_with_candidates(
         self,
         db: Session,

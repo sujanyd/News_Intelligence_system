@@ -234,8 +234,12 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as exc:
+            from app.services.error_monitoring import capture_exception
+            capture_exception(exc, service="llm", severity="error", error_code="OPENAI_EMBEDDING_HTTP_ERROR")
             raise RuntimeError(f"OpenAI API error {exc.response.status_code}: {exc.response.text}") from exc
         except httpx.RequestError as exc:
+            from app.services.error_monitoring import capture_exception
+            capture_exception(exc, service="llm", severity="error", error_code="OPENAI_EMBEDDING_NETWORK_ERROR")
             raise ConnectionError(f"Network request to OpenAI failed: {exc}") from exc
 
         items = data.get("data", [])
@@ -305,8 +309,12 @@ class GeminiEmbeddingProvider(BaseEmbeddingProvider):
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as exc:
+            from app.services.error_monitoring import capture_exception
+            capture_exception(exc, service="llm", severity="error", error_code="GEMINI_EMBEDDING_HTTP_ERROR")
             raise RuntimeError(f"Gemini API error {exc.response.status_code}: {exc.response.text}") from exc
         except httpx.RequestError as exc:
+            from app.services.error_monitoring import capture_exception
+            capture_exception(exc, service="llm", severity="error", error_code="GEMINI_EMBEDDING_NETWORK_ERROR")
             raise ConnectionError(f"Network request to Gemini failed: {exc}") from exc
 
         embedding_data = data.get("embedding", {})
@@ -587,6 +595,14 @@ def generate_article_embedding(
         gen_vector = active_provider.embed_text(text_to_embed)
     except Exception as exc:
         logger.error("Failed to generate embedding for article ID %d: %s", article.id, exc)
+        from app.services.error_monitoring import capture_exception
+        capture_exception(
+            exc,
+            service="embeddings",
+            severity="error",
+            error_code="EMBEDDING_GENERATION_ERROR",
+            context={"article_id": article.id, "embedding_type": norm_type, "model_name": model_name},
+        )
         return (
             ArticleEmbeddingResultDetail(
                 article_id=article.id,
@@ -616,6 +632,14 @@ def generate_article_embedding(
         )
     except Exception as exc:
         logger.error("Failed to store vector in vector database for article ID %d: %s", article.id, exc)
+        from app.services.error_monitoring import capture_exception
+        capture_exception(
+            exc,
+            service="qdrant",
+            severity="error",
+            error_code="QDRANT_VECTOR_STORE_ERROR",
+            context={"article_id": article.id, "embedding_type": norm_type, "model_name": model_name},
+        )
         return (
             ArticleEmbeddingResultDetail(
                 article_id=article.id,

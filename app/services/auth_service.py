@@ -145,6 +145,9 @@ def _issue_session_and_tokens(
     )
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class AuthService:
     """Service handling authentication, MFA, token rotation, replay detection, and resets."""
 
@@ -199,6 +202,7 @@ class AuthService:
         return new_user
 
     @staticmethod
+    @capture_service_errors("auth", error_code="AUTH_LOGIN_ERROR")
     def authenticate_user(
         db: Session,
         req: UserLoginRequest,

@@ -162,6 +162,9 @@ class AIDetectionEngine:
         }
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class AIDetectionService:
     """
     Coordinates AI text detection, database persistence, and review flagging.
@@ -170,6 +173,7 @@ class AIDetectionService:
     def __init__(self):
         self.engine = AIDetectionEngine()
 
+    @capture_service_errors("ai_detection", error_code="AI_DETECTION_ERROR")
     def analyze_and_store_article(
         self,
         db: Session,

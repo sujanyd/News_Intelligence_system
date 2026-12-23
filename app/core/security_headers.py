@@ -8,12 +8,14 @@ from collections import deque
 import logging
 import threading
 import time
-import uuid
 from typing import Deque, Dict
 
 from fastapi import Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
+from app.core.tracing import ensure_request_id, reset_request_id, set_request_id
 
 logger = logging.getLogger("parallax.http")
 
@@ -82,32 +84,72 @@ def _build_csp_header() -> str:
 
 
 async def security_and_observability_middleware(request: Request, call_next):
-    """Attach X-Request-ID, apply security headers, and record sanitized structured metrics."""
-    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    """Attach validated X-Request-ID, propagate ContextVar, apply security headers, and record metrics."""
+    request_id = ensure_request_id(request.headers.get("x-request-id"))
     request.state.request_id = request_id
+    rid_token = set_request_id(request_id)
 
     start = time.perf_counter()
-    response = await call_next(request)
-    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    try:
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
 
-    runtime_metrics.record(response.status_code, elapsed_ms, request.url.path)
+        runtime_metrics.record(response.status_code, elapsed_ms, request.url.path)
 
-    response.headers["X-Request-ID"] = request_id
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    response.headers["Content-Security-Policy"] = _build_csp_header()
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        response.headers["Content-Security-Policy"] = _build_csp_header()
 
-    if settings.is_production or request.url.scheme == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if settings.is_production or request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-    logger.info(
-        "request_id=%s method=%s path=%s status=%d latency_ms=%.2f",
-        request_id,
-        request.method,
-        request.url.path,
-        response.status_code,
-        elapsed_ms,
-    )
-    return response
+        logger.info(
+            "request_id=%s method=%s path=%s status=%d latency_ms=%.2f",
+            request_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
+        return response
+    except Exception as exc:
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        runtime_metrics.record(500, elapsed_ms, request.url.path)
+        svc = "database" if isinstance(exc, SQLAlchemyError) else "api"
+        try:
+            from app.services.error_monitoring import capture_exception
+
+            capture_exception(
+                exc,
+                service=svc,
+                severity="critical",
+                error_code="DATABASE_ERROR" if svc == "database" else "UNHANDLED_SERVER_ERROR",
+                request_id=request_id,
+                http_method=request.method,
+                http_path=request.url.path,
+                http_status=500,
+            )
+        except Exception:
+            pass
+        logger.exception("Unhandled server exception request_id=%s service=%s", request_id, svc)
+        error_response = JSONResponse(
+            status_code=500,
+            content={
+                "detail": "An internal server error occurred.",
+                "request_id": request_id,
+            },
+        )
+        error_response.headers["X-Request-ID"] = request_id
+        error_response.headers["X-Content-Type-Options"] = "nosniff"
+        error_response.headers["X-Frame-Options"] = "DENY"
+        error_response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        error_response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        error_response.headers["Content-Security-Policy"] = _build_csp_header()
+        if settings.is_production or request.url.scheme == "https":
+            error_response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return error_response
+    finally:
+        reset_request_id(rid_token)

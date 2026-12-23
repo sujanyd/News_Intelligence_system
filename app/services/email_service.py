@@ -60,6 +60,14 @@ def send_transactional_email(to_email: str, subject: str, text_body: str, html_b
         logger.info("Transactional email accepted by SMTP host=%s subject=%s", settings.SMTP_HOST, subject)
     except Exception as exc:
         logger.error("SMTP email delivery failed host=%s error=%s", settings.SMTP_HOST, type(exc).__name__)
+        from app.services.error_monitoring import capture_exception
+        capture_exception(
+            exc,
+            service="email",
+            severity="error",
+            error_code="SMTP_DELIVERY_FAILED",
+            context={"smtp_host": settings.SMTP_HOST, "subject": subject},
+        )
         raise EmailDeliveryError(f"Email delivery failed: {type(exc).__name__}") from exc
 
 

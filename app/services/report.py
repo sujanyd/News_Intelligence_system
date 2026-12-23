@@ -115,6 +115,9 @@ def _fmt_float(val: Optional[float], fmt: str = ".2f", fallback: str = "N/A") ->
     return format(float(val), fmt)
 
 
+from app.services.error_monitoring import capture_service_errors
+
+
 class ReportGenerationService:
     """
     Synthesizes comparison findings into comprehensive analytical intelligence reports.
@@ -123,6 +126,7 @@ class ReportGenerationService:
     def __init__(self):
         self.comparison_service = get_comparison_service()
 
+    @capture_service_errors("reporting", error_code="REPORT_GENERATION_ERROR")
     def generate_comparison_report(
         self,
         db: Session,

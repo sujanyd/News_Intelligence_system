@@ -224,6 +224,13 @@ class RSSBackgroundScheduler:
                     "elapsed_seconds": round((self._last_run_time - start_time).total_seconds(), 6),
                 }
                 logger.error("Scheduled RSS ingestion failed with exception: %s", exc, exc_info=True)
+                from app.services.error_monitoring import capture_exception
+                capture_exception(
+                    exc,
+                    service="scheduler",
+                    severity="critical",
+                    error_code="RSS_SCHEDULER_RUN_FAILED",
+                )
                 return self._last_run_summary
 
     def _execute_sync_ingestion(self) -> SchedulerCycleOutcome:
@@ -244,6 +251,12 @@ class RSSBackgroundScheduler:
         if self._cancel_event.is_set():
             return SchedulerCycleOutcome(status="cancelled", reason="Cancelled before start")
 
+        from app.core.tracing import trace_context
+
+        with trace_context(service="scheduler"):
+            return self._execute_sync_ingestion_traced()
+
+    def _execute_sync_ingestion_traced(self) -> SchedulerCycleOutcome:
         db = self._session_factory()
         lock_conn = None
         lock_acquired = False
