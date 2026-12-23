@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import PageHeader from '../components/PageHeader'
 import Card from '../components/Card'
 import StatusBadge from '../components/StatusBadge'
@@ -8,6 +8,10 @@ import LoadingState from '../components/LoadingState'
 import EmptyState from '../components/EmptyState'
 import AlertMessage from '../components/AlertMessage'
 import { useAuth } from '../context/AuthContext'
+
+// Admin-only code: downloaded only when an admin opens Error Monitoring,
+// so ordinary visitors do not load it
+const ErrorMonitoringPanel = lazy(() => import('../components/errorMonitoring/ErrorMonitoringPanel'))
 
 export function AdminPortal({ onNavigate }) {
   const { user, authFetch, isAdmin, isAuthenticated } = useAuth()
@@ -394,7 +398,7 @@ export function AdminPortal({ onNavigate }) {
     <div className="admin-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       <PageHeader
         title="Administration Portal"
-        description="Live platform telemetry, user & session governance, RSS ingestion jobs, AI quotas, and immutable security audit ledger."
+        description="Live platform telemetry, user & session governance, RSS ingestion jobs, AI quotas, error monitoring, and immutable security audit ledger."
         badge={<StatusBadge variant="accent">Admin Privileges Active</StatusBadge>}
         action={
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -415,6 +419,9 @@ export function AdminPortal({ onNavigate }) {
             </button>
             <button type="button" className={`btn ${activeTab === 'feedback' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setActiveTab('feedback')}>
               Feedback ({stats?.pending_feedback_count ?? 0})
+            </button>
+            <button type="button" className={`btn ${activeTab === 'errors' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setActiveTab('errors')}>
+              Error Monitoring
             </button>
           </div>
         }
@@ -589,6 +596,13 @@ export function AdminPortal({ onNavigate }) {
             <DataTable caption="Platform administrative audit records" columns={auditColumns} rows={auditLogs} />
           )}
         </Card>
+      )}
+
+      {/* Error Monitoring Tab — live data from /api/v1/admin/errors (ADMIN + verified MFA) */}
+      {activeTab === 'errors' && (
+        <Suspense fallback={<LoadingState message="Opening error monitoring…" />}>
+          <ErrorMonitoringPanel authFetch={authFetch} onSignIn={() => onNavigate('login')} />
+        </Suspense>
       )}
 
       {/* Feedback Tab */}

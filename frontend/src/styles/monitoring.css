@@ -1,0 +1,425 @@
+/*
+ * Error Monitoring (Admin Portal) and error fallback styles.
+ * Only existing colour variables are used, so both the newsprint (light)
+ * and night (dark) editions work without extra rules.
+ * Every class starts with "em-" so nothing else in the app is affected.
+ */
+
+/* ---------- Error fallback (ErrorBoundary) ---------- */
+.error-reference {
+  margin: 0.5rem 0;
+  font-size: 0.875rem;
+}
+
+.error-reference code {
+  font-family: var(--font-family-mono);
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  user-select: all;
+}
+
+.error-reference-hint {
+  color: var(--color-text-muted);
+}
+
+/* ---------- Layout ---------- */
+.em-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.em-controls,
+.em-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+
+.em-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.em-filter-wide {
+  grid-column: span 2;
+}
+
+.em-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.em-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.em-card-text-value {
+  display: flex;
+  min-width: 0;
+}
+
+.em-card-text-value > .metric-card {
+  flex: 1;
+  min-width: 0;
+}
+
+.em-card-text-value .metric-value {
+  font-size: clamp(1.5rem, 2.4vw, 2rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.em-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.em-span-2 {
+  grid-column: span 2;
+}
+
+.em-muted {
+  color: var(--color-text-muted);
+}
+
+.em-small {
+  font-size: 0.75rem;
+}
+
+.em-subheading {
+  margin: 1rem 0 0.5rem;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.em-health {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.em-code {
+  font-family: var(--font-family-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.em-message {
+  display: block;
+  max-width: 32ch;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Trend chart ---------- */
+.em-chart {
+  margin: 0;
+}
+
+.em-trend-svg {
+  width: 100%;
+  height: 180px;
+  display: block;
+}
+
+.em-axis {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.em-axis-label {
+  fill: var(--color-text-muted);
+  font-size: 11px;
+  font-family: var(--font-family-mono);
+}
+
+.em-bar-critical { fill: var(--color-danger); background: var(--color-danger); }
+.em-bar-error { fill: var(--color-primary); background: var(--color-primary); opacity: 0.7; }
+.em-bar-warning { fill: var(--color-warning); background: var(--color-warning); }
+.em-bar-other { fill: var(--color-info); background: var(--color-info); }
+
+.em-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  margin-top: 0.5rem;
+}
+
+.em-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.em-legend-note {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.em-chart-table {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+/* ---------- Horizontal bars ---------- */
+.em-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.em-bars-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 9rem) 1fr 3rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.em-bars-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.em-bars-track {
+  height: 0.6rem;
+  background: var(--color-bg-surface-hover);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.em-bars-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-text-muted);
+}
+
+.em-fill-danger { background: var(--color-danger); }
+.em-fill-warning { background: var(--color-warning); }
+.em-fill-success { background: var(--color-success); }
+.em-fill-info { background: var(--color-info); }
+
+.em-bars-value {
+  text-align: right;
+  font-family: var(--font-family-mono);
+}
+
+/* ---------- Short issue lists ---------- */
+.em-issue-list,
+.em-history,
+.em-occurrences {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.em-issue-list-item,
+.em-history-item,
+.em-occurrence {
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.em-issue-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.em-issue-link:hover,
+.em-issue-link:focus-visible {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.em-issue-meta,
+.em-occurrence-meta {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  margin-top: 0.2rem;
+}
+
+/* ---------- Issue table ---------- */
+.em-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.em-toolbar-actions,
+.em-copy-row,
+.em-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+/* ---------- Issue details ---------- */
+.em-details .em-copy-row {
+  margin-bottom: 0.75rem;
+}
+
+.em-full-message {
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+}
+
+.em-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.6rem 1rem;
+  margin: 1rem 0;
+}
+
+.em-fact dt {
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+}
+
+.em-fact dd {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-family-mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.em-section {
+  margin-top: 1.25rem;
+}
+
+.em-section h4,
+.em-form h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.em-related {
+  margin: 0 0 0.5rem;
+  padding-left: 1.1rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.em-pre {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem;
+  max-height: 22rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-family-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  background: var(--color-bg-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.em-forms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.em-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.em-form .btn {
+  align-self: flex-start;
+}
+
+.em-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.em-inline-form .form-input {
+  flex: 1 1 14rem;
+  width: auto;
+}
+
+.em-history-top,
+.em-occurrence-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.em-history-note,
+.em-occurrence-body {
+  margin: 0.3rem 0 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ---------- Phones and small tablets ---------- */
+@media (max-width: 900px) {
+  .em-grid,
+  .em-forms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .em-span-2,
+  .em-filter-wide {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .em-bars-row {
+    grid-template-columns: minmax(70px, 6rem) 1fr 2.5rem;
+  }
+
+  .em-legend-note {
+    margin-left: 0;
+  }
+}
